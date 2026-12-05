@@ -1,149 +1,266 @@
 import {
-  WIDTH, HEIGHT, SHIFT_MS, HOURS, BENCH, TARGET,
-  createShift, advance, cutPiece,
-  togglePiece, takeBreak, breakStatus, report, reflect, playable, grabbable,
+  WIDTH, HEIGHT, SHIFT_MS, HOURS, BELT_Y, BENCH, TARGET_ORDERS,
+  PHASES, PACKAGING_OPTIONS, playable,
+  createShift, advance, finishShift, takeBreak, breakStatus,
+  inspectClick, grabbable, grabCutPiece, cutBenchPiece, releaseCutPiece, toggleCutPiece,
+  getFatigueTremor, selectPackaging, setPieceOnScale, getScaleWeight, sealPackage,
+  report, reflect,
 } from './engine.mjs';
 
 const byId = (id) => document.getElementById(id);
 const canvas = byId('line');
 canvas.width = WIDTH;
 canvas.height = HEIGHT;
-const context = canvas.getContext('2d');
+const ctx = canvas.getContext('2d');
+
 const background = document.createElement('canvas');
 background.width = WIDTH;
 background.height = HEIGHT;
 const scenery = background.getContext('2d');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
-function gradient(ctx, x1, y1, x2, y2, ...colors) {
-  const result = ctx.createLinearGradient(x1, y1, x2, y2);
-  colors.forEach((color, index) => result.addColorStop(index / (colors.length - 1), color));
-  return result;
+// ============================================================
+// UTILITÁRIOS DE DESENHO MINIMALISTAS
+// ============================================================
+function gradient(c, x1, y1, x2, y2, ...colors) {
+  const g = c.createLinearGradient(x1, y1, x2, y2);
+  colors.forEach((color, idx) => g.addColorStop(idx / (colors.length - 1), color));
+  return g;
 }
 
-function shape(ctx, data, fill, stroke, width = 1) {
+function shape(c, data, fill, stroke, width = 1) {
   const path = typeof data === 'string' ? new Path2D(data) : data;
   if (fill) {
-    ctx.fillStyle = fill;
-    ctx.fill(path);
+    c.fillStyle = fill;
+    c.fill(path);
   }
   if (stroke) {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = width;
-    ctx.stroke(path);
+    c.strokeStyle = stroke;
+    c.lineWidth = width;
+    c.stroke(path);
   }
 }
 
-function ellipse(ctx, x, y, rx, ry, color) {
-  ctx.beginPath();
-  ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
-  ctx.fillStyle = color;
-  ctx.fill();
+function roundRect(c, x, y, w, h, r, fill, stroke, lineWidth = 1.5) {
+  c.beginPath();
+  c.roundRect(x, y, w, h, r);
+  if (fill) {
+    c.fillStyle = fill;
+    c.fill();
+  }
+  if (stroke) {
+    c.strokeStyle = stroke;
+    c.lineWidth = lineWidth;
+    c.stroke();
+  }
 }
 
-function label(ctx, value, x, y, color, size = 14) {
-  ctx.fillStyle = color;
-  ctx.font = `bold ${size}px Consolas, monospace`;
-  ctx.fillText(value, x, y);
+function ellipse(c, x, y, rx, ry, color, rotation = 0) {
+  c.beginPath();
+  c.ellipse(x, y, rx, ry, rotation, 0, Math.PI * 2);
+  c.fillStyle = color;
+  c.fill();
 }
 
-function tag(value, x, y, fill, color, size = 12) {
-  context.font = `bold ${size}px Consolas, monospace`;
-  const width = context.measureText(value).width + 12;
-  context.fillStyle = fill;
-  context.fillRect(x - width / 2, y - size - 3, width, size + 8);
-  label(context, value, x - width / 2 + 6, y, color, size);
+function label(c, value, x, y, color, size = 13, align = 'left', weight = '600') {
+  c.fillStyle = color;
+  c.font = `${weight} ${size}px "Inter", "Segoe UI", system-ui, sans-serif`;
+  c.textAlign = align;
+  c.fillText(value, x, y);
+  c.textAlign = 'left';
 }
 
-// A esteira corre na diagonal, em perspectiva; as coordenadas do jogo não são deformadas.
-const belt = new Path2D('M-20 230 L1020 174 L1020 309 L-20 433 Z');
-function paintFactory(ctx) {
-  ctx.fillStyle = gradient(ctx, 0, 0, 0, 520, '#152a38', '#36596a', '#103040', '#08131e');
-  ctx.fillRect(0, 0, WIDTH, HEIGHT);
-  const light = ctx.createRadialGradient(720, 78, 8, 720, 78, 520);
-  light.addColorStop(0, '#83c6d458');
-  light.addColorStop(1, '#83c6d400');
-  ctx.fillStyle = light;
-  ctx.fillRect(0, 0, WIDTH, HEIGHT);
-  shape(ctx, 'M0 0 H1000 V43 L0 102 Z', '#0e202d');
-  shape(ctx, 'M0 66 L1000 15 M0 93 L1000 38', null, '#436274', 3);
-  for (let x = -100; x < 1110; x += 133) {
-    shape(ctx, `M${x} 0 L${x + 43} 238 M${x + 8} 0 L${x + 51} 238`, null, '#112630aa', 4);
+function monoLabel(c, value, x, y, color, size = 14, align = 'left') {
+  c.fillStyle = color;
+  c.font = `700 ${size}px ui-monospace, SFMono-Regular, Consolas, monospace`;
+  c.textAlign = align;
+  c.fillText(value, x, y);
+  c.textAlign = 'left';
+}
+
+function pillTag(value, x, y, bg, color, size = 11, border = null) {
+  ctx.font = `700 ${size}px "Inter", "Segoe UI", system-ui, sans-serif`;
+  const w = ctx.measureText(value).width + 18;
+  const h = size + 10;
+  roundRect(ctx, x - w / 2, y - h + 4, w, h, 999, bg, border, border ? 1.2 : 0);
+  label(ctx, value, x, y, color, size, 'center', '700');
+}
+
+// ============================================================
+// CENÁRIO SANITÁRIO CLARO E MINIMALISTA (CÂMARA FRIA 4 °C)
+// ============================================================
+const beltPath = new Path2D('M-20 218 L1020 178 L1020 326 L-20 416 Z');
+
+function paintFactory(c) {
+  // Parede sanitária clara (branco frio / cinza-azulado suave)
+  c.fillStyle = gradient(c, 0, 0, 0, HEIGHT, '#e4ecf1', '#eef3f6', '#dce5ec', '#cfd9e1');
+  c.fillRect(0, 0, WIDTH, HEIGHT);
+
+  // Azulejos sanitários sutis
+  c.strokeStyle = 'rgba(29, 78, 104, 0.07)';
+  c.lineWidth = 1;
+  for (let x = 0; x <= WIDTH; x += 52) {
+    c.beginPath();
+    c.moveTo(x, 38);
+    c.lineTo(x, 224);
+    c.stroke();
   }
-  for (const [x, y, width] of [[42, 91, 158], [345, 74, 176], [667, 54, 225]]) {
-    shape(ctx, `M${x} ${y + 10} l${width} -9 70 175 -${width + 55} 20 Z`,
-      gradient(ctx, x, y, x + 30, y + 175, '#99dbea44', '#abdbe500'));
-    shape(ctx, `M${x} 20 v${y - 20} M${x + width} 20 v${y - 29}`, null, '#172630', 3);
-    shape(ctx, `M${x - 7} ${y - 3} l${width + 14} -9 0 11 -${width + 14} 9 Z`, '#223844');
-    shape(ctx, `M${x} ${y + 6} l${width} -9`, null, '#ccf4ff', 4);
+  for (let y = 44; y <= 212; y += 34) {
+    c.beginPath();
+    c.moveTo(0, y);
+    c.lineTo(WIDTH, y - 20);
+    c.stroke();
   }
-  shape(ctx, 'M0 193 L1000 129 L1000 158 L0 246 Z', '#395869', '#6894a2');
-  shape(ctx, 'M0 215 L1000 146 L1000 188 L0 269 Z', '#182c3a');
-  for (const [x, y, scale] of [[280, 163, .8], [596, 140, .7], [904, 123, .7]]) {
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.scale(scale, scale);
-    shape(ctx, 'M-24 37 Q-16 -3 -4 -9 Q17 -13 28 25 L55 37 50 49 15 43 -26 59Z', '#486c7c', '#6793a0', 2);
-    ellipse(ctx, 3, -23, 17, 20, '#7aa6b5');
-    shape(ctx, 'M-11 -19 L19 -25 18 -12 0 -7Z', '#a0bcc4');
-    ctx.restore();
+
+  // Faixa superior do teto e luminárias suaves
+  shape(c, 'M0 0 H1000 V34 L0 72 Z', '#d2dde5');
+  for (const [x, y, w] of [[72, 58, 170], [410, 44, 185], [750, 32, 180]]) {
+    roundRect(c, x, y, w, 10, 5, '#ffffff', '#b8c8d4', 1);
+    const glow = c.createRadialGradient(x + w / 2, y + 6, 6, x + w / 2, y + 40, 145);
+    glow.addColorStop(0, 'rgba(255, 255, 255, 0.48)');
+    glow.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    c.fillStyle = glow;
+    c.fillRect(x - 80, y, w + 160, 160);
   }
-  shape(ctx, 'M0 479 L1000 344 V520 H0Z', '#0c202c');
-  shape(ctx, 'M220 520 L992 357 M577 520 L1000 395 M878 520 L1000 464', null, '#33505a', 2);
-  shape(ctx, 'M-20 431 L1020 307 L1020 352 L-20 508 Z',
-    gradient(ctx, 0, 350, 35, 500, '#537481', '#213b49', '#132630'), '#527582', 2);
-  shape(ctx, 'M0 454 L1000 327 M0 477 L1000 344', null, '#69899570', 2);
-  for (const [x, y] of [[70, 462], [285, 434], [506, 404], [725, 378], [945, 350]]) {
-    ellipse(ctx, x, y, 4, 3, '#7895a3');
-    shape(ctx, `M${x - 2} ${y + 1} l4 -2`, null, '#182832');
+
+  // Termômetro minimalista na parede
+  roundRect(c, 858, 66, 104, 40, 8, '#ffffff', '#cad5de', 1.2);
+  label(c, 'CÂMARA FRIA', 910, 81, '#6c7e8c', 9, 'center', '700');
+  monoLabel(c, '4.0 °C', 910, 99, '#1d4e68', 14, 'center');
+
+  // Divisória de inox escovado e silhuetas leves de colegas de avental branco
+  shape(c, 'M0 194 L1000 138 L1000 166 L0 238 Z', '#d7e1e8', '#b8c7d2', 1.2);
+  for (const [x, y, scale] of [[210, 164, 0.68], [540, 145, 0.62], [790, 130, 0.58]]) {
+    c.save();
+    c.translate(x, y);
+    c.scale(scale, scale);
+    shape(c, 'M-24 38 Q-16 -2 -4 -9 Q17 -13 28 24 L50 38 46 50 14 44 -26 58Z', '#f4f7f9', '#b9c8d3', 1.8);
+    ellipse(c, 3, -23, 16, 19, '#dce5ec');
+    // Touca sanitária
+    shape(c, 'M-13 -26 Q3 -46 19 -26 Q4 -21 -13 -26Z', '#ffffff', '#b9c8d3', 1.4);
+    c.restore();
   }
-  ctx.fillStyle = gradient(ctx, 0, 178, 25, 439, '#304c5b', '#8ba8ab', '#b4cbd0', '#4b7182');
-  ctx.fill(belt);
-  ctx.save();
-  ctx.clip(belt);
-  let seed = 127;
-  for (let i = 0; i < 1100; i++) {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    const x = seed % WIDTH;
-    const y = 174 + ((seed >>> 12) % 260);
-    ctx.fillStyle = i % 2 ? '#d0f0f122' : '#203f4b23';
-    ctx.fillRect(x, y, 2 + seed % 34, .8);
-  }
-  ctx.restore();
-  // Faixas que delimitam a área de alcance do posto.
-  ctx.save();
-  ctx.clip(belt);
-  for (const x of [65, WIDTH - 65]) shape(ctx, `M${x} 150 L${x - 40} 450`, null, '#ffcb7355', 2);
-  ctx.restore();
+
+  // Piso/bancada inferior de inox claro
+  shape(c, 'M0 432 L1000 432 V520 H0Z', '#c9d4dc');
 }
 paintFactory(scenery);
 
-function drawBelt(offset) {
-  context.save();
-  context.clip(belt);
-  for (let x = -220 + offset % 62; x < 1100; x += 62) {
-    shape(context, `M${x} 165 l-108 280`, null, '#142d3c52', 2);
-    shape(context, `M${x + 3} 165 l-108 280`, null, '#d1f0f266');
+// Névoa fria bem sutil
+const mistClouds = Array.from({ length: 10 }, (_, i) => ({
+  x: (i * 113) % WIDTH,
+  y: 222 + (i * 27) % 130,
+  rx: 60 + (i % 3) * 26,
+  ry: 15 + (i % 3) * 6,
+  speed: 12 + (i % 4) * 5,
+  alpha: 0.14 + (i % 3) * 0.04,
+}));
+
+function drawColdMist() {
+  if (reducedMotion.matches) return;
+  const t = state.elapsed / 1000;
+  ctx.save();
+  for (const m of mistClouds) {
+    const x = ((m.x + t * m.speed) % (WIDTH + 160)) - 80;
+    const y = m.y + Math.sin(t * 0.8 + m.x) * 7;
+    const g = ctx.createRadialGradient(x, y, 4, x, y, m.rx);
+    g.addColorStop(0, `rgba(255, 255, 255, ${m.alpha})`);
+    g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(x, y, m.rx, m.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
-  context.restore();
-  shape(context, 'M0 230 L1000 174 M0 431 L1000 309', null, '#162c39', 8);
-  shape(context, 'M0 235 L1000 179 M0 425 L1000 305', null, '#c9e3e8a0', 2);
-  shape(context, 'M0 409 L1000 298', null, '#88e4e876', 2);
-  shape(context, 'M75 429 L274 406 L269 431 L71 459Z', '#241e18', '#b18143');
-  context.save();
-  context.transform(1, -.128, -.13, 1, 83, 449);
-  label(context, 'ESTEIRA EM MOVIMENTO', 0, 0, '#ffca70', 12);
-  context.restore();
+  ctx.restore();
 }
 
-const meat = Object.fromEntries(Object.entries({
-  peito: 'M-64 13 C-75 0 -54 -24 -32 -34 C-11 -47 9 -45 30 -32 C53 -31 72 -6 65 11 C56 29 8 34 -35 31 C-50 32 -63 25 -64 13Z',
-  asa: 'M-68 15 C-63 5 -47 5 -35 -4 L-3 -31 C17 -46 41 -41 45 -26 C45 -13 28 -8 31 -3 C34 2 54 -8 65 -3 C81 8 68 22 53 24 L1 19 C-12 18 -28 26 -45 26 C-56 34 -75 28 -68 15Z',
-  coxa: 'M-66 16 C-77 7 -60 -2 -53 -1 C-35 -4 -33 -11 -26 -23 C-17 -43 15 -47 40 -32 C63 -23 73 -2 61 17 C50 34 26 37 6 29 C-10 22 -32 15 -49 24 C-58 29 -70 25 -66 16Z',
-}).map(([type, data]) => [type, new Path2D(data)]));
-const flesh = gradient(context, -18, -40, 12, 39, '#f8d9ca', '#d8a69b', '#a56869', '#6f434b');
-const shade = gradient(context, 0, -25, 0, 20, '#ffffff51', '#ffffff00');
-const cutAngles = { peito: .13, asa: -.21, coxa: -.08 };
+// ============================================================
+// ILUSTRAÇÕES CLARAS DE FRANGOS (INTEIRO, PEITO, COXA/ASSAR)
+// ============================================================
+const chickenSkin = gradient(ctx, -20, -36, 20, 36, '#fde6d6', '#f2c5ad', '#dc9d85');
+const chickenBreast = gradient(ctx, -18, -32, 18, 32, '#fce1d5', '#ebb3a0', '#d18d7c');
+const chickenRoast = gradient(ctx, -20, -34, 20, 34, '#f6ccb9', '#df9b84', '#bc7262');
+const chickenDefect = gradient(ctx, -20, -34, 20, 34, '#d9d3ad', '#b2ac80', '#847f5d');
+const chickenStroke = '#9f6b5a';
+const defectStroke = '#676444';
+
+function drawChickenBody(type, defective = false, defectKind = null) {
+  const fill = defective
+    ? chickenDefect
+    : type === 'peito' ? chickenBreast : type === 'assar' ? chickenRoast : chickenSkin;
+  const stroke = defective ? defectStroke : chickenStroke;
+
+  if (type === 'peito') {
+    // Filé de peito borboleta (2 lóbulos claros)
+    const p = new Path2D('M-56 4 C-60 -20 -34 -34 -6 -24 C2 -20 6 -20 14 -26 C40 -36 62 -18 58 6 C54 26 22 30 0 22 C-24 30 -52 24 -56 4Z');
+    shape(ctx, p, fill, stroke, 2);
+    ctx.save();
+    ctx.clip(p);
+    shape(ctx, 'M-48 -2 Q-20 -26 4 -12 Q28 -26 50 -2', null, 'rgba(255,255,255,0.55)', 3);
+    shape(ctx, 'M0 -18 Q-2 2 0 22', null, 'rgba(155, 92, 82, 0.35)', 2);
+    if (defective) drawDefectPatches(defectKind);
+    ctx.restore();
+    return;
+  }
+
+  if (type === 'assar') {
+    // Coxa & sobrecoxa com pontinha de osso branco
+    // Osso da coxa à direita
+    roundRect(ctx, 42, -5, 24, 11, 5, '#faf7f2', '#c8beb2', 1.5);
+    ellipse(ctx, 66, -3, 5, 5, '#faf7f2');
+    ellipse(ctx, 66, 4, 5, 5, '#faf7f2');
+    // Carne da coxa/sobrecoxa
+    const p = new Path2D('M-58 6 C-62 -20 -36 -34 -6 -30 C16 -26 32 -16 48 -8 C52 2 52 10 46 14 C28 22 10 30 -16 30 C-44 30 -56 22 -58 6Z');
+    shape(ctx, p, fill, stroke, 2);
+    ctx.save();
+    ctx.clip(p);
+    shape(ctx, 'M-44 -14 Q-12 -26 24 -12', null, 'rgba(255,255,255,0.5)', 3);
+    shape(ctx, 'M-34 8 Q-8 2 18 10', null, 'rgba(255,244,232,0.55)', 2.2);
+    if (defective) drawDefectPatches(defectKind);
+    ctx.restore();
+    return;
+  }
+
+  // Frango inteiro (desossa): corpo gordinho + 2 asas dobradas + 2 coxas com ossinhos
+  // Pontinhas dos ossos das coxas à direita
+  roundRect(ctx, 44, -18, 22, 9, 4, '#faf7f2', '#c8beb2', 1.4);
+  roundRect(ctx, 44, 10, 22, 9, 4, '#faf7f2', '#c8beb2', 1.4);
+
+  // Corpo principal do frango
+  const body = new Path2D('M-58 2 C-62 -22 -36 -36 0 -32 C30 -30 50 -16 50 2 C50 20 30 34 0 34 C-36 36 -56 24 -58 2Z');
+  shape(ctx, body, fill, stroke, 2);
+
+  // Coxa superior e inferior dobradas
+  const drumTop = new Path2D('M4 -24 C22 -34 46 -28 52 -14 C44 -4 20 -4 6 -12 Z');
+  const drumBot = new Path2D('M4 24 C22 34 46 28 52 14 C44 4 20 4 6 12 Z');
+  shape(ctx, drumTop, fill, stroke, 1.6);
+  shape(ctx, drumBot, fill, stroke, 1.6);
+
+  // Asinhas dobradas na esquerda
+  const wingTop = new Path2D('M-46 -12 C-38 -28 -16 -30 -8 -18 C-18 -12 -34 -8 -46 -12Z');
+  const wingBot = new Path2D('M-46 14 C-38 30 -16 32 -8 20 C-18 14 -34 10 -46 14Z');
+  shape(ctx, wingTop, fill, stroke, 1.5);
+  shape(ctx, wingBot, fill, stroke, 1.5);
+
+  ctx.save();
+  ctx.clip(body);
+  // Brilho suave no peito do frango
+  ellipse(ctx, -12, -8, 28, 12, 'rgba(255, 255, 255, 0.36)', -0.1);
+  if (defective) drawDefectPatches(defectKind);
+  ctx.restore();
+}
+
+function drawDefectPatches(defectKind) {
+  const spotColor = defectKind === 'hematoma' ? '#6b2747' : '#527332';
+  const ringColor = defectKind === 'hematoma' ? 'rgba(138, 48, 86, 0.55)' : 'rgba(118, 158, 62, 0.55)';
+  ellipse(ctx, -16, -4, 19, 12, ringColor);
+  ellipse(ctx, -14, -5, 11, 7, spotColor);
+  ellipse(ctx, 18, 8, 15, 10, ringColor);
+  ellipse(ctx, 19, 7, 8, 5, spotColor);
+  ellipse(ctx, 2, -16, 9, 6, spotColor);
+}
+
+const cutAngles = { frango: 0.12, peito: -0.15, assar: -0.08 };
 const cutMasks = Object.fromEntries(Object.entries(cutAngles).map(([type, angle]) => {
   const end = 100 * Math.tan(angle);
   return [type, [
@@ -151,233 +268,692 @@ const cutMasks = Object.fromEntries(Object.entries(cutAngles).map(([type, angle]
     new Path2D(`M-100 ${-end} L100 ${end} V100 H-100Z`),
   ]];
 }));
-const cutSucceeded = (cut) => cut === 'perfect' || cut === 'good';
-const typeNames = { peito: 'Peito', asa: 'Asa', coxa: 'Coxa' };
 
-// Desenha a carne em coordenadas locais (o contexto já está transladado e escalado).
-function drawMeatSurface(type) {
-  shape(context, meat[type], flesh, '#5f4248', 2);
-  context.save();
-  context.clip(meat[type]);
-  shape(context, 'M-75 14 Q-32 -47 31 -43 Q54 -29 72 1 Q30 -21 9 -11 Q-9 -8 -19 5 Q-46 11 -75 14Z', shade);
-  shape(context, 'M-45 21 Q-19 3 7 16 T55 13 M-34 -13 Q-14 -30 9 -29 M-19 22 Q8 24 25 28', null, '#703e4e55', 1.5);
-  for (let i = 0; i < 42; i++) {
-    ellipse(context, (i * 31 % 130) - 65, (i * 17 % 72) - 36, 1, .7, i % 2 ? '#f6d7c589' : '#6e43444d');
-  }
-  context.restore();
-}
-
-function drawMeat(type, split = false) {
-  ellipse(context, 3, 24, 70, 17, '#142d3b55');
+function drawChicken(type, defective = false, defectKind = null, split = false) {
+  ellipse(ctx, 2, 27, 62, 13, 'rgba(24, 42, 56, 0.16)');
   if (!split) {
-    drawMeatSurface(type);
+    drawChickenBody(type, defective, defectKind);
     return;
   }
-
-  const angle = cutAngles[type];
+  const angle = cutAngles[type] ?? 0.1;
   const edgeY = 100 * Math.tan(angle);
-  // Both halves share the original silhouette and move perpendicular to the cut.
-  cutMasks[type].forEach((mask, index) => {
-    const offset = index === 0 ? -3 : 3;
-    context.save();
-    context.translate(-Math.sin(angle) * offset, Math.cos(angle) * offset);
-    context.clip(mask);
-    drawMeatSurface(type);
-    context.clip(meat[type]);
-    shape(context, `M-100 ${-edgeY} L100 ${edgeY}`, null, '#b57870', 7);
-    shape(context, `M-100 ${-edgeY} L100 ${edgeY}`, null, '#f7c7ac', 3);
-    context.restore();
+  const masks = cutMasks[type] ?? cutMasks.frango;
+  masks.forEach((mask, index) => {
+    const offset = index === 0 ? -4.5 : 4.5;
+    ctx.save();
+    ctx.translate(-Math.sin(angle) * offset, Math.cos(angle) * offset);
+    ctx.clip(mask);
+    drawChickenBody(type, defective, defectKind);
+    shape(ctx, `M-52 ${-edgeY * 0.52} L52 ${edgeY * 0.52}`, null, '#c97f72', 5);
+    shape(ctx, `M-52 ${-edgeY * 0.52} L52 ${edgeY * 0.52}`, null, '#fde1d0', 2);
+    ctx.restore();
   });
 }
 
-function drawBeltPiece(piece, highlight) {
-  const { x, y, type, returned, cut } = piece;
-  const complete = cutSucceeded(cut);
-  context.save();
-  context.translate(x, y);
-  if (returned) {
-    context.scale(.85, .85);
-    shape(context, new Path2D('M-80 -38 Q-82 -48 -70 -48 H70 Q82 -48 80 -38 L76 38 Q75 46 66 46 H-66 Q-75 46 -76 38 Z'),
-      complete ? '#dfe8eacc' : '#9aa8acaa', '#7d97a0', 2);
-  }
-  if (highlight) {
-    context.save();
-    context.shadowColor = '#ffcb73';
-    context.shadowBlur = 14;
-    shape(context, meat[type], null, '#ffcb73', 4);
-    context.restore();
-  }
-  drawMeat(type, returned && complete);
-  context.restore();
-
-  if (returned) {
-    tag(complete ? 'PRONTA' : 'INCOMPLETA', x, y - 44, complete ? '#173328' : '#3a2a12', complete ? '#9ff0c4' : '#ffcb73', 11);
-  } else if (highlight) {
-    tag(`E · PEGAR ${type.toUpperCase()}`, x, y - 46, '#3a2a12', '#ffcb73', 12);
-  } else if (x > WIDTH - 65) {
-    tag('FORA DO ALCANCE', x, y - 46, '#273743', '#c3cdd3', 11);
-  } else if (playable(x)) {
-    tag(type.toUpperCase(), x, y - 46, '#132a36', '#edf8fa', 11);
-  }
+// ============================================================
+// MÃOS, BRAÇOS (AVENTAL BRANCO + LUVA NITRÍLICA AZUL) E FACA ERGONÔMICA
+// ============================================================
+function drawCuttingBoard() {
+  const bx = BENCH.x - 190;
+  const by = BENCH.y - 78;
+  const bw = 380;
+  const bh = 164;
+  // Sombra suave na bancada
+  roundRect(ctx, bx + 4, by + 8, bw, bh, 14, 'rgba(22, 38, 52, 0.14)');
+  // Tábua de polietileno branca sanitária
+  roundRect(ctx, bx, by, bw, bh, 12, '#f9fbfc', '#bcc8d2', 2);
+  // Canaleta sanitária interna
+  roundRect(ctx, bx + 12, by + 12, bw - 24, bh - 24, 8, '#ffffff', '#dde5eb', 1.4);
+  // Alça recortada discreta no topo
+  roundRect(ctx, BENCH.x - 32, by + 2, 64, 7, 3.5, '#dce5ec');
 }
 
-const board = new Path2D(`M${BENCH.x - 160} ${BENCH.y - 78} H${BENCH.x + 160} Q${BENCH.x + 172} ${BENCH.y - 78} ${BENCH.x + 172} ${BENCH.y - 66}
-  V${BENCH.y + 90} H${BENCH.x - 172} V${BENCH.y - 66} Q${BENCH.x - 172} ${BENCH.y - 78} ${BENCH.x - 160} ${BENCH.y - 78}Z`);
+function drawSupportHand() {
+  ctx.save();
+  ctx.translate(BENCH.x - 210, BENCH.y + 42);
 
-const benchAssets = Object.fromEntries(['poly-board', 'support-glove', 'knife-glove'].map(name => {
-  const image = new Image();
-  image.addEventListener('load', () => {
-    if (!running || paused) draw(performance.now());
-  });
-  image.src = new URL(`../assets/bench/${name}.svg`, import.meta.url);
-  return [name, image];
-}));
+  // Manga do avental sanitário branco entrando pelo canto inferior esquerdo
+  const sleeve = new Path2D('M-150 96 L-28 24 L4 70 L-115 130 Z');
+  shape(ctx, sleeve, '#f5f8fa', '#b7c5d0', 2);
+  // Punho elástico azul-claro
+  shape(ctx, 'M-34 26 L4 70 L18 60 L-20 16 Z', '#dce9f2', '#9fb6c7', 1.5);
 
-function drawAsset(name, x, y) {
-  const image = benchAssets[name];
-  if (image.naturalWidth) context.drawImage(image, x, y);
+  // Luva nitrílica azul sanitária em posição natural de apoio (dedos curvados segurando a borda)
+  const gloveFill = gradient(ctx, -20, -45, 50, 45, '#5ba4cf', '#3d83ad', '#2b678c');
+  const palm = new Path2D('M-18 18 C-14 -10 8 -28 34 -24 C56 -20 66 2 52 24 C38 44 10 54 -6 46 Z');
+  shape(ctx, palm, gloveFill, '#225270', 1.8);
+
+  // Dedos curvados naturalmente apoiados na tábua (sem parecer mão aberta chapada)
+  const fingers = [
+    { x: 34, y: -22, rx: 14, ry: 7, rot: -0.25 },
+    { x: 48, y: -10, rx: 16, ry: 7.5, rot: -0.05 },
+    { x: 50, y: 4, rx: 15, ry: 7, rot: 0.12 },
+    { x: 44, y: 17, rx: 13, ry: 6.5, rot: 0.25 },
+  ];
+  for (const f of fingers) {
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.rotate(f.rot);
+    roundRect(ctx, -f.rx, -f.ry, f.rx * 2, f.ry * 2, f.ry, gloveFill, '#225270', 1.5);
+    // Brilho suave na dobra do dedo
+    ellipse(ctx, -2, -2, f.rx * 0.45, f.ry * 0.35, 'rgba(255,255,255,0.22)');
+    ctx.restore();
+  }
+  // Polegar
+  ctx.save();
+  ctx.translate(18, -28);
+  ctx.rotate(-0.65);
+  roundRect(ctx, -14, -7, 28, 14, 7, gloveFill, '#225270', 1.5);
+  ctx.restore();
+
+  // Curativo branco limpo se houve acidente no turno
+  if (state.accidents > 0) {
+    ctx.save();
+    ctx.translate(46, -10);
+    ctx.rotate(-0.08);
+    roundRect(ctx, -9, -8, 18, 16, 3, '#fff9f5', '#c8bdb4', 1.4);
+    shape(ctx, 'M-4 0 H4 M0 -4 V4', null, '#c43d3b', 1.8);
+    ctx.restore();
+  }
+
+  ctx.restore();
 }
 
-const IMPACT_MS = 68;
-const STRIKE_MS = 244;
-let strike = null;
-
-function drawBench(strikeAge) {
-  drawAsset('poly-board', BENCH.x - 196, BENCH.y - 81);
-  drawAsset('support-glove', BENCH.x - 284, BENCH.y - 52);
-  if (state.accidents) {
-    shape(context, 'M290 430 312 414 327 430 305 446Z', '#e6e1ca', '#626b64', 1.5);
-    shape(context, 'M303 429h11m-5-5v10', null, '#504941', 2);
-  }
-  const piece = state.bench;
-  if (!piece) {
-    label(context, 'BANCADA VAZIA', BENCH.x - 56, BENCH.y - 4, '#34515b', 15);
-    if (running && grabbable(state) && state.breakUntil === null && state.elapsed >= state.injuredUntil) {
-      label(context, 'E · pegar peça', BENCH.x - 56, BENCH.y + 18, '#694812', 14);
-    }
-    return;
-  }
-
-  context.save();
-  context.translate(BENCH.x, BENCH.y);
-  context.scale(BENCH.scale, BENCH.scale);
-  const complete = cutSucceeded(piece.cut);
-  drawMeat(piece.type, complete && strikeAge >= IMPACT_MS);
-  context.restore();
-
-  let instruction;
-  if (piece.cut === null) {
-    const { startedAt, goodFrom, perfectFrom, perfectUntil, deadline } = piece.timing;
-    const radius = (at) => 16 + 57 * (deadline - at) / (deadline - startedAt);
-    const band = (from, until, color, dashed = false) => {
-      context.beginPath();
-      context.arc(BENCH.x, BENCH.y, (radius(from) + radius(until)) / 2, 0, 2 * Math.PI);
-      context.lineWidth = radius(from) - radius(until);
-      context.strokeStyle = color;
-      context.setLineDash(dashed ? [3, 3] : []);
-      context.stroke();
-      context.setLineDash([]);
-    };
-    band(goodFrom, deadline, '#102631b5');
-    band(perfectFrom, perfectUntil, '#0b252b');
-    band(perfectFrom, perfectUntil, '#77f1cb', true);
-    const elapsed = state.elapsed;
-    const perfect = elapsed >= perfectFrom && elapsed <= perfectUntil;
-    instruction = perfect ? 'CORTE AGORA' : elapsed >= goodFrom ? 'BOM CORTE' : 'AGUARDE O ANEL';
-    const ring = radius(state.elapsed);
-    context.beginPath();
-    context.arc(BENCH.x, BENCH.y, ring, 0, 2 * Math.PI);
-    context.lineWidth = 4;
-    context.strokeStyle = '#0a1720';
-    context.stroke();
-    context.lineWidth = 2;
-    context.strokeStyle = '#ffffff';
-    context.stroke();
-  } else {
-    instruction = complete ? 'PRONTA · E PARA DEVOLVER' : 'INCOMPLETA · E PARA DEVOLVER';
-  }
-  const benchLabel = piece.guided && piece.cut === null ? 'PRIMEIRA PEÇA GUIADA' : typeNames[piece.type].toUpperCase();
-  tag(`${benchLabel} · ${instruction}`, BENCH.x, BENCH.y - 86, '#0b2630', '#a3ffff', 13);
-}
-
-function drawDressing() {
-  if (state.elapsed < state.injuredUntil) {
-    shape(context, board, '#6b0f1a55');
-    const seconds = ((state.injuredUntil - state.elapsed) / 1000).toFixed(1).replace('.', ',');
-    tag(`CURATIVO · ${seconds} s`, BENCH.x, BENCH.y + 6, '#321f25', '#ffc0b6', 15);
-  }
-}
-
-const blade = new Path2D('M-106 0 Q-119 -9 -107 -29 L55 -33 84 -14 91 -14 91 5 72 6 55 0Z');
-const steel = gradient(context, 0, -33, 0, 0, '#d9ece8', '#718d95', '#e2f3ed');
-
-function drawKnife(strikeAge) {
+function drawKnifeAndHand(strikeAge) {
   const phase = strikeAge < IMPACT_MS
     ? strikeAge / IMPACT_MS
     : Math.max(0, 1 - (strikeAge - IMPACT_MS - 26) / (STRIKE_MS - IMPACT_MS - 26));
   const reach = Math.min(1, phase) ** (strikeAge < IMPACT_MS ? 2 : 3);
-  const angle = state.bench ? cutAngles[state.bench.type] : 0;
-  const tremorLevel = state.fatigue + Math.min(state.accidents, 2) * .18;
-  const tremor = reducedMotion.matches ? 0 : Math.sin(state.elapsed / 38) * tremorLevel * .035;
-  context.save();
-  context.translate(BENCH.x + 188 * (1 - reach), BENCH.y + 32 * (1 - reach));
-  context.rotate(angle * reach + (-.51 + tremor) * (1 - reach));
-  shape(context, blade, steel, '#264650', 2);
-  shape(context, 'M-104 -2 H55 M-99 -25 53 -29', null, '#f1f9f5', 1.4);
-  drawAsset('knife-glove', 84, -66);
-  context.restore();
+  const bench = state.cutting?.bench;
+  const angle = bench ? (cutAngles[bench.meatType] ?? 0) : 0;
+  const tremorLevel = state.fatigue + Math.min(state.accidents, 2) * 0.18;
+  const tremor = reducedMotion.matches ? 0 : Math.sin(state.elapsed / 32) * tremorLevel * 0.05;
+
+  const baseX = BENCH.x + 178 * (1 - reach);
+  const baseY = BENCH.y + 38 * (1 - reach);
+
+  ctx.save();
+  ctx.translate(baseX, baseY);
+  ctx.rotate(angle * reach + (-0.34 + tremor) * (1 - reach));
+
+  // Sombra da faca
+  ellipse(ctx, -10, 14, 92, 9, 'rgba(20, 36, 48, 0.14)');
+
+  // Lâmina de aço inox de desossa (afilada e limpa)
+  const blade = new Path2D('M-118 -2 Q-92 -18 -22 -20 L38 -18 L38 4 L-94 5 Q-114 4 -118 -2 Z');
+  const steel = gradient(ctx, -40, -20, -40, 6, '#f4f8fa', '#c5d3dc', '#eef4f7');
+  shape(ctx, blade, steel, '#6e8391', 1.6);
+  // Fio polido
+  shape(ctx, 'M-112 2 L36 2', null, '#ffffff', 1.6);
+
+  // Cabo ergonômico branco sanitário (padrão frigorífico)
+  const handle = new Path2D('M36 -19 C48 -22 68 -20 112 -16 C122 -14 126 -4 122 6 C116 12 68 10 38 8 C34 2 34 -12 36 -19 Z');
+  shape(ctx, handle, '#f7fafc', '#8fa3b0', 1.6);
+  // Protetor de dedo (bolster)
+  roundRect(ctx, 32, -20, 10, 30, 4, '#dce6ec', '#7d93a1', 1.4);
+
+  // Antebraço de avental branco saindo suavemente para a direita
+  const arm = new Path2D('M112 -14 L245 34 L228 96 L94 34 Z');
+  shape(ctx, arm, '#f5f8fa', '#b7c5d0', 2);
+  // Punho sanitário
+  shape(ctx, 'M104 -14 L126 -8 L112 40 L90 32 Z', '#dce9f2', '#9fb6c7', 1.4);
+
+  // Mão direita com luva nitrílica azul envolvendo firmemente o cabo
+  const gloveFill = gradient(ctx, 50, -34, 115, 34, '#5ba4cf', '#3d83ad', '#2b678c');
+  // Dorso da mão
+  const handBack = new Path2D('M58 -24 C84 -32 114 -18 114 6 C114 26 88 34 62 24 C48 16 48 -16 58 -24 Z');
+  shape(ctx, handBack, gloveFill, '#225270', 1.8);
+  // Dedos fechados ao redor do cabo
+  for (let i = 0; i < 4; i++) {
+    roundRect(ctx, 52 + i * 13, -18, 12, 24, 6, gloveFill, '#225270', 1.4);
+  }
+  // Polegar por cima do cabo
+  ctx.save();
+  ctx.translate(64, -20);
+  ctx.rotate(0.25);
+  roundRect(ctx, -14, -7, 28, 13, 6.5, '#64add6', '#225270', 1.5);
+  ctx.restore();
+
+  ctx.restore();
+
+  // Clarão limpo no corte perfeito
+  if (strikeAge < 120 && bench?.cut === 'perfect' && !reducedMotion.matches) {
+    ctx.save();
+    ctx.globalAlpha = 1 - strikeAge / 120;
+    ctx.translate(BENCH.x, BENCH.y);
+    ctx.rotate(angle);
+    shape(ctx, 'M-96 0 L96 0', null, '#1d7a56', 4);
+    shape(ctx, 'M-96 0 L96 0', null, '#ffffff', 2);
+    ctx.restore();
+  }
 }
 
-// Partículas do acidente.
+// ============================================================
+// MICRO-ANIMAÇÕES (JUICE)
+// ============================================================
 let particles = [];
-function spawnParticles(a, b, count, colors, spread) {
+let floatingTexts = [];
+let discardAnims = [];
+let exitSensorFlash = { color: null, isBad: false, until: 0 };
+let benchTween = { id: null, startedAt: 0 };
+let sealBanner = { text: '', color: '#1d7a56', until: 0 };
+
+function spawnParticles(x, y, count, colors, spread) {
   if (reducedMotion.matches) return;
   for (let i = 0; i < count; i++) {
-    const t = Math.random();
     const angle = Math.random() * Math.PI * 2;
-    const speed = spread * (.3 + Math.random());
+    const speed = spread * (0.3 + Math.random());
     particles.push({
-      x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t,
-      vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - spread * .4,
-      life: 0, max: 450 + Math.random() * 450, color: colors[i % colors.length],
-      size: 1 + Math.random() * 2.2,
+      x, y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed - spread * 0.35,
+      life: 0,
+      max: 420 + Math.random() * 420,
+      color: colors[i % colors.length],
+      size: 1.5 + Math.random() * 2.4,
     });
   }
 }
 
-function drawParticles(dt) {
+function spawnFloatingText(text, x, y, color = '#1d7a56') {
+  if (reducedMotion.matches) return;
+  floatingTexts.push({ text, x, y, color, life: 0, max: 880 });
+}
+
+function drawJuice(dt) {
+  discardAnims = discardAnims.filter(a => (a.life += dt) < a.max);
+  for (const a of discardAnims) {
+    const t = a.life / a.max;
+    const x = a.x + (180 - a.x) * t;
+    const y = a.y + (470 - a.y) * (t * t);
+    ctx.save();
+    ctx.globalAlpha = 1 - t * 0.85;
+    ctx.translate(x, y);
+    ctx.rotate(t * 2.2);
+    ctx.scale(0.84 * (1 - t * 0.4), 0.84 * (1 - t * 0.4));
+    drawChicken(a.meatType, a.defective, a.defectKind, false);
+    ctx.restore();
+  }
+
   particles = particles.filter(p => (p.life += dt) < p.max);
   for (const p of particles) {
     p.x += p.vx * dt / 1000;
     p.y += p.vy * dt / 1000;
-    p.vy += 300 * dt / 1000;
-    context.globalAlpha = 1 - p.life / p.max;
-    shape(context, `M${p.x} ${p.y} l${p.vx / 60} ${p.vy / 60}`, null, p.color, p.size);
+    p.vy += 320 * dt / 1000;
+    ctx.globalAlpha = 1 - p.life / p.max;
+    shape(ctx, `M${p.x} ${p.y} l${p.vx / 55} ${p.vy / 55}`, null, p.color, p.size);
   }
-  context.globalAlpha = 1;
+  ctx.globalAlpha = 1;
+
+  floatingTexts = floatingTexts.filter(f => (f.life += dt) < f.max);
+  for (const f of floatingTexts) {
+    const t = f.life / f.max;
+    ctx.save();
+    ctx.globalAlpha = 1 - t;
+    label(ctx, f.text, f.x, f.y - t * 40, f.color, 14, 'center', '700');
+    ctx.restore();
+  }
+
+  if (sealBanner.until > state.elapsed) {
+    const alpha = Math.min(1, (sealBanner.until - state.elapsed) / 350);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(WIDTH / 2, 160);
+    ctx.rotate(-0.04);
+    roundRect(ctx, -124, -25, 248, 50, 10, '#ffffff', sealBanner.color, 2.5);
+    label(ctx, sealBanner.text, 0, 6, sealBanner.color, 17, 'center', '700');
+    ctx.restore();
+  }
 }
 
-const demo = [
-  { id: -1, x: 230, y: 265, type: 'peito', returned: false, cut: null },
-  { id: -2, x: 470, y: 265, type: 'asa', returned: true, cut: 'perfect' },
-  { id: -3, x: 760, y: 265, type: 'coxa', returned: false, cut: null },
+// ============================================================
+// ESTEIRA DE AÇO INOX CLARA + SENSOR ÓPTICO
+// ============================================================
+function drawConveyorBelt(offset, showApprovalZone = false) {
+  ctx.fillStyle = gradient(ctx, 0, 178, 25, 420, '#c6d2db', '#e2eaef', '#edf2f5', '#bcc9d3');
+  ctx.fill(beltPath);
+  ctx.save();
+  ctx.clip(beltPath);
+  for (let x = -220 + (offset % 62); x < 1100; x += 62) {
+    shape(ctx, `M${x} 165 l-96 270`, null, 'rgba(65, 88, 104, 0.16)', 1.6);
+    shape(ctx, `M${x + 2} 165 l-96 270`, null, 'rgba(255, 255, 255, 0.55)', 1.2);
+  }
+  if (showApprovalZone) {
+    const sensorActive = exitSensorFlash.until > state.elapsed;
+    ctx.fillStyle = sensorActive ? exitSensorFlash.color : 'rgba(29, 122, 86, 0.10)';
+    ctx.fillRect(WIDTH - 84, 165, 92, 270);
+  } else {
+    for (const x of [65, WIDTH - 65]) shape(ctx, `M${x} 150 L${x - 40} 450`, null, 'rgba(29, 78, 104, 0.22)', 2);
+  }
+  ctx.restore();
+
+  shape(ctx, 'M0 218 L1000 178 M0 416 L1000 326', null, '#8fa1af', 6);
+  shape(ctx, 'M0 221 L1000 181 M0 412 L1000 323', null, '#f5f8fa', 2);
+
+  if (showApprovalZone) {
+    const active = exitSensorFlash.until > state.elapsed;
+    roundRect(ctx, WIDTH - 24, 176, 20, 150, 5, '#eef3f6', '#9fb1be', 1.4);
+    const ledColor = active ? (exitSensorFlash.isBad ? '#c43d3b' : '#1d7a56') : '#bccad4';
+    ellipse(ctx, WIDTH - 14, 212, 5, 5, ledColor);
+    ellipse(ctx, WIDTH - 14, 290, 5, 5, ledColor);
+  }
+}
+
+// ============================================================
+// FASE 1 — INSPEÇÃO RÁPIDA COM MUITOS FRANGOS
+// ============================================================
+function drawInspectionPhase() {
+  const offset = reducedMotion.matches ? 0 : (state.elapsed * state.speed / 1000);
+  drawConveyorBelt(offset, true);
+
+  // Calha de descarte minimalista
+  roundRect(ctx, 36, 440, 316, 56, 10, 'rgba(255,255,255,0.92)', '#d6c2b4', 1.5);
+  label(ctx, 'Calha de descarte · clique nos frangos infectados', 194, 464, '#8a4c13', 12, 'center', '700');
+  label(ctx, 'Frangos saudáveis passam para o corte →', 194, 483, '#5d6d7c', 11, 'center', '500');
+
+  const insp = state.inspection;
+  const approved = insp ? insp.approved : 0;
+  const needed = insp ? insp.needed : 9;
+  const missed = insp ? insp.missedInfected.length : 0;
+  roundRect(ctx, WIDTH - 278, 440, 242, 56, 10, 'rgba(255,255,255,0.92)', missed > 0 ? '#e3b0af' : '#c6d5df', 1.5);
+  label(ctx, `Aprovados: ${approved} / ${needed}`, WIDTH - 157, 464, '#1d4e68', 13, 'center', '700');
+  label(
+    ctx,
+    missed > 0 ? `${missed} infectado(s) passaram` : 'Linha limpa',
+    WIDTH - 157,
+    483,
+    missed > 0 ? '#c43d3b' : '#1d7a56',
+    11,
+    'center',
+    '600',
+  );
+
+  const pieces = running && insp ? insp.pieces : [
+    { id: -1, x: 130, y: BELT_Y - 10, meatType: 'frango', defective: false },
+    { id: -2, x: 270, y: BELT_Y + 8, meatType: 'frango', defective: true, defectKind: 'mancha' },
+    { id: -3, x: 420, y: BELT_Y - 6, meatType: 'frango', defective: false },
+    { id: -4, x: 560, y: BELT_Y + 10, meatType: 'frango', defective: false },
+    { id: -5, x: 700, y: BELT_Y - 8, meatType: 'frango', defective: true, defectKind: 'hematoma' },
+    { id: -6, x: 840, y: BELT_Y + 4, meatType: 'frango', defective: false },
+  ];
+
+  const ghost = running && state.fatigue >= 0.72 && !reducedMotion.matches;
+  for (const piece of pieces) {
+    const hovered = hoveredPieceId === piece.id && running && state.breakUntil === null;
+    if (ghost) {
+      ctx.save();
+      ctx.globalAlpha = 0.24;
+      ctx.translate(piece.x + 5, piece.y - 2);
+      ctx.scale(0.88, 0.88);
+      drawChicken(piece.meatType, piece.defective, piece.defectKind, false);
+      ctx.restore();
+    }
+    ctx.save();
+    ctx.translate(piece.x, piece.y);
+    ctx.scale(0.88, 0.88);
+    if (hovered) {
+      ctx.save();
+      ctx.shadowColor = 'rgba(29, 78, 104, 0.45)';
+      ctx.shadowBlur = 14;
+      drawChicken(piece.meatType, piece.defective, piece.defectKind, false);
+      ctx.restore();
+    } else {
+      drawChicken(piece.meatType, piece.defective, piece.defectKind, false);
+    }
+    ctx.restore();
+
+    if (hovered) {
+      pillTag('Descartar', piece.x, piece.y - 42, '#c43d3b', '#ffffff', 11);
+    }
+  }
+}
+
+// ============================================================
+// FASE 2 — CORTE NA ESTEIRA (QTE TIMING-RING + MÃOS/FACA LIMPAS)
+// ============================================================
+const IMPACT_MS = 68;
+const STRIKE_MS = 244;
+let strike = null;
+
+const cutSucceeded = (cut) => cut === 'perfect' || cut === 'good';
+
+function drawCuttingBeltPiece(piece, highlight) {
+  const complete = cutSucceeded(piece.cut);
+  ctx.save();
+  ctx.translate(piece.x, piece.y);
+  ctx.scale(0.85, 0.85);
+  if (piece.returned) {
+    roundRect(
+      ctx, -74, -40, 148, 80, 12,
+      complete ? 'rgba(255,255,255,0.88)' : piece.cut === 'contaminated' ? 'rgba(252,236,235,0.92)' : 'rgba(241,244,247,0.88)',
+      complete ? '#9fcab7' : piece.cut === 'contaminated' ? '#e3a6a4' : '#bcc8d2',
+      2,
+    );
+  }
+  if (highlight) {
+    ctx.save();
+    ctx.shadowColor = piece.defective ? 'rgba(196, 61, 59, 0.5)' : 'rgba(29, 78, 104, 0.45)';
+    ctx.shadowBlur = 14;
+    drawChicken(piece.meatType, piece.defective, piece.defectKind, piece.returned && complete);
+    ctx.restore();
+  } else {
+    drawChicken(piece.meatType, piece.defective, piece.defectKind, piece.returned && complete);
+  }
+  ctx.restore();
+
+  if (piece.returned) {
+    const labelText = complete ? 'Pronto' : piece.cut === 'contaminated' ? 'Contaminado' : 'Incompleto';
+    const bg = complete ? '#e7f5ef' : piece.cut === 'contaminated' ? '#fceceb' : '#fdf3e4';
+    const fg = complete ? '#1d7a56' : piece.cut === 'contaminated' ? '#c43d3b' : '#b86b11';
+    pillTag(labelText, piece.x, piece.y - 42, bg, fg, 10, fg);
+  } else if (piece.defective) {
+    pillTag('Infectado', piece.x, piece.y - 44, '#c43d3b', '#ffffff', 10);
+  } else if (highlight) {
+    pillTag('E · Pegar', piece.x, piece.y - 44, '#1d4e68', '#ffffff', 11);
+  }
+}
+
+function drawCuttingPhase() {
+  const cut = state.cutting;
+  if (!cut) return;
+
+  const offset = reducedMotion.matches ? 0 : (state.elapsed * state.speed / 1000);
+  drawConveyorBelt(offset, false);
+
+  const target = grabbable(state);
+  for (const piece of cut.pieces) {
+    const canGrab = piece === target && !cut.bench && state.breakUntil === null && state.elapsed >= state.injuredUntil;
+    drawCuttingBeltPiece(piece, canGrab);
+  }
+
+  // Placar discreto e legível do lote
+  const remainingCount = cut.queue.length + cut.pieces.filter(p => !p.returned).length + (cut.bench ? 1 : 0);
+  pillTag(`Lote: ${cut.processed}/${cut.healthyTotal} cortados · ${remainingCount} na fila`, 170, 166, 'rgba(255,255,255,0.92)', '#17212b', 11, '#c7d1db');
+  if (cut.infectedInBatch > 0) {
+    pillTag(`${cut.infectedInBatch} infectado(s) vieram da inspeção`, WIDTH - 165, 166, '#fceceb', '#c43d3b', 11, '#e8b3b2');
+  }
+
+  drawCuttingBoard();
+  drawSupportHand();
+
+  const strikeAge = strike && strike.id === cut.bench?.id && !reducedMotion.matches
+    ? state.elapsed - strike.startedAt
+    : Infinity;
+
+  const piece = cut.bench;
+  if (!piece) {
+    label(ctx, 'Bancada livre', BENCH.x, BENCH.y - 4, '#5d6d7c', 15, 'center', '700');
+    if (running && target && state.breakUntil === null && state.elapsed >= state.injuredUntil) {
+      label(ctx, 'Pressione E ou clique no frango', BENCH.x, BENCH.y + 18, '#1d4e68', 13, 'center', '600');
+    }
+  } else {
+    const tweenT = benchTween.id === piece.id && !reducedMotion.matches
+      ? Math.min(1, (state.elapsed - benchTween.startedAt) / 130)
+      : 1;
+    const ease = 1 - (1 - tweenT) ** 3;
+    const drawY = BENCH.y - (1 - ease) * 95;
+    const drawScale = 0.88 + (BENCH.scale - 0.88) * ease;
+
+    ctx.save();
+    ctx.translate(BENCH.x, drawY);
+    ctx.scale(drawScale, drawScale);
+    const complete = cutSucceeded(piece.cut);
+    drawChicken(piece.meatType, piece.defective, piece.defectKind, complete && strikeAge >= IMPACT_MS);
+    ctx.restore();
+
+    let instruction;
+    if (piece.cut === null && piece.timing) {
+      const { startedAt, goodFrom, perfectFrom, perfectUntil, deadline } = piece.timing;
+      const radius = (at) => 16 + 58 * (deadline - at) / Math.max(1, deadline - startedAt);
+      const band = (from, until, color, dashed = false) => {
+        ctx.beginPath();
+        ctx.arc(BENCH.x, BENCH.y, (radius(from) + radius(until)) / 2, 0, 2 * Math.PI);
+        ctx.lineWidth = Math.max(2, radius(from) - radius(until));
+        ctx.strokeStyle = color;
+        ctx.setLineDash(dashed ? [4, 3] : []);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      };
+      band(goodFrom, deadline, 'rgba(29, 78, 104, 0.24)');
+      band(perfectFrom, perfectUntil, piece.defective ? 'rgba(196, 61, 59, 0.25)' : 'rgba(29, 122, 86, 0.28)');
+      band(perfectFrom, perfectUntil, piece.defective ? '#c43d3b' : '#1d7a56', true);
+
+      const ring = radius(state.elapsed);
+      if (state.fatigue >= 0.72 && !reducedMotion.matches) {
+        const ghostOff = 3 + (state.fatigue - 0.72) * 14;
+        ctx.save();
+        ctx.globalAlpha = 0.32;
+        ctx.beginPath();
+        ctx.arc(BENCH.x + ghostOff, BENCH.y - ghostOff * 0.5, ring, 0, 2 * Math.PI);
+        ctx.lineWidth = 2.5;
+        ctx.strokeStyle = '#c43d3b';
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.beginPath();
+      ctx.arc(BENCH.x, BENCH.y, ring, 0, 2 * Math.PI);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#17212b';
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      const perfect = state.elapsed >= perfectFrom && state.elapsed <= perfectUntil;
+      instruction = piece.defective
+        ? 'Infectado · aperte E para descartar'
+        : perfect ? 'CORTE AGORA!' : state.elapsed >= goodFrom ? 'Bom corte' : 'Aguarde o anel';
+    } else {
+      instruction = cutSucceeded(piece.cut)
+        ? 'Pronto · E para devolver'
+        : piece.cut === 'contaminated'
+          ? 'Contaminado · E para devolver'
+          : 'Incompleto · E para devolver';
+    }
+    pillTag(
+      instruction,
+      BENCH.x,
+      BENCH.y - 84,
+      piece.defective ? '#c43d3b' : '#17212b',
+      '#ffffff',
+      12,
+    );
+  }
+
+  drawKnifeAndHand(strikeAge);
+}
+
+// ============================================================
+// FASE 3 — EMBALAGEM E BALANÇA (ESTÉTICA LIMPA E MINIMALISTA)
+// ============================================================
+const PACK_CARD_RECTS = PACKAGING_OPTIONS.map((opt, idx) => ({
+  ...opt,
+  x: 78 + idx * 290,
+  y: 54,
+  w: 266,
+  h: 62,
+}));
+
+const TRAY_RECT = { x: 64, y: 142, w: 376, h: 338 };
+const SCALE_RECT = { x: 472, y: 142, w: 464, h: 338 };
+const SCALE_PLATTER = { x: 504, y: 268, w: 400, h: 126 };
+const SEAL_BTN_RECT = { x: 574, y: 414, w: 260, h: 46 };
+
+const cutPortionPaths = [
+  new Path2D('M-34 8 C-38 -8 -22 -22 0 -22 C24 -22 38 -8 34 8 C28 22 -26 22 -34 8Z'),
+  new Path2D('M-30 10 C-36 -6 -16 -24 6 -20 C28 -18 36 -2 30 12 C22 24 -20 22 -30 10Z'),
+  new Path2D('M-32 6 C-34 -12 -18 -20 4 -22 C26 -24 38 -6 32 10 C24 22 -24 20 -32 6Z'),
 ];
-const vignette = context.createRadialGradient(500, 255, 160, 500, 255, 570);
-vignette.addColorStop(0, '#08152200');
-vignette.addColorStop(1, '#061427e6');
+
+function getTraySlotCenter(slot) {
+  const col = slot % 2;
+  const row = Math.floor(slot / 2);
+  return { x: TRAY_RECT.x + 104 + col * 168, y: TRAY_RECT.y + 84 + row * 94 };
+}
+
+function getScalePieceCenter(indexOnScale, sink = 0) {
+  const col = indexOnScale % 3;
+  const row = Math.floor(indexOnScale / 3);
+  return { x: SCALE_PLATTER.x + 86 + col * 114, y: SCALE_PLATTER.y + 50 + sink + row * 46 };
+}
+
+function drawSelectedPackageArt(packId, x, y, w, h) {
+  if (packId === 'bandeja') {
+    roundRect(ctx, x + 12, y + 10, w - 24, h - 18, 12, '#ffffff', '#b8c8d4', 2);
+    roundRect(ctx, x + 20, y + 16, w - 40, h - 30, 8, '#f5f9fb', '#d6e3ec', 1.2);
+  } else if (packId === 'vacuo') {
+    roundRect(ctx, x + 18, y + 8, w - 36, h - 16, 6, '#fffaf2', '#d9a45b', 2);
+    ctx.setLineDash([6, 4]);
+    shape(ctx, `M${x + 24} ${y + 20} H${x + w - 24}`, null, '#d9a45b', 1.4);
+    ctx.setLineDash([]);
+  } else if (packId === 'caixa') {
+    roundRect(ctx, x + 12, y + 8, w - 24, h - 14, 5, '#edf6f2', '#64a389', 2.2);
+    roundRect(ctx, x + 22, y + 16, w - 44, h - 30, 3, '#f7fbf9', '#a9d1c0', 1.2);
+  }
+}
+
+function drawPackagingPhase() {
+  const pack = state.packaging;
+  if (!pack) return;
+
+  for (const card of PACK_CARD_RECTS) {
+    const selected = pack.selectedPackage === card.id;
+    roundRect(
+      ctx, card.x, card.y, card.w, card.h, 10,
+      selected ? '#1d4e68' : '#ffffff',
+      selected ? '#1d4e68' : '#cdd7e0',
+      selected ? 2 : 1.4,
+    );
+    const ix = card.x + 28;
+    const iy = card.y + 31;
+    const iconStroke = selected ? '#ffffff' : '#1d4e68';
+    if (card.id === 'bandeja') {
+      roundRect(ctx, ix - 15, iy - 9, 30, 18, 4, 'transparent', iconStroke, 1.8);
+    } else if (card.id === 'vacuo') {
+      roundRect(ctx, ix - 12, iy - 13, 24, 26, 3, 'transparent', iconStroke, 1.8);
+      shape(ctx, `M${ix - 12} ${iy - 7} H${ix + 12}`, null, iconStroke, 1.4);
+    } else {
+      roundRect(ctx, ix - 14, iy - 11, 28, 22, 2, 'transparent', iconStroke, 1.8);
+      shape(ctx, `M${ix - 14} ${iy - 1} H${ix + 14}`, null, iconStroke, 1.4);
+    }
+    label(ctx, card.name, card.x + 54, card.y + 27, selected ? '#ffffff' : '#17212b', 13, 'left', '700');
+    label(ctx, card.hint, card.x + 54, card.y + 46, selected ? '#cde2ed' : '#5d6d7c', 11, 'left', '500');
+  }
+
+  // Bandeja de cortes
+  roundRect(ctx, TRAY_RECT.x, TRAY_RECT.y, TRAY_RECT.w, TRAY_RECT.h, 12, '#ffffff', '#cfd9e1', 1.5);
+  label(ctx, 'Cortes prontos · arraste para a balança', TRAY_RECT.x + 18, TRAY_RECT.y + 26, '#5d6d7c', 12, 'left', '600');
+
+  // Balança digital
+  roundRect(ctx, SCALE_RECT.x, SCALE_RECT.y, SCALE_RECT.w, SCALE_RECT.h, 12, '#ffffff', '#cfd9e1', 1.5);
+
+  const { actualWeight, displayedWeight, oscillation, inRange } = getScaleWeight(state);
+  const displayInRange = displayedWeight >= pack.minWeight && displayedWeight <= pack.maxWeight;
+  const sink = Math.min(7, actualWeight / 180);
+
+  // Visor digital limpo
+  roundRect(ctx, SCALE_RECT.x + 20, SCALE_RECT.y + 16, 424, 96, 8, '#f4f7f9', '#d2dce4', 1.4);
+  label(ctx, `Faixa verde: ${pack.minWeight}g – ${pack.maxWeight}g`, SCALE_RECT.x + 34, SCALE_RECT.y + 38, '#1d7a56', 12, 'left', '700');
+  const readoutColor = actualWeight === 0 ? '#8a9aa8' : displayInRange ? '#1d7a56' : '#b86b11';
+  monoLabel(ctx, `${String(displayedWeight).padStart(4, ' ')} g`, SCALE_RECT.x + 428, SCALE_RECT.y + 45, readoutColor, 26, 'right');
+
+  if (Math.abs(oscillation) >= 10) {
+    label(ctx, 'Oscilação por fadiga', SCALE_RECT.x + 34, SCALE_RECT.y + 56, '#c43d3b', 11, 'left', '600');
+  }
+
+  const barX = SCALE_RECT.x + 34;
+  const barY = SCALE_RECT.y + 68;
+  const barW = 396;
+  const barH = 24;
+  const maxBarWeight = pack.maxWeight + 350;
+  roundRect(ctx, barX, barY, barW, barH, 6, '#e6ecf0', '#cfd9e1', 1.2);
+
+  const greenStart = barX + (pack.minWeight / maxBarWeight) * barW;
+  const greenWidth = ((pack.maxWeight - pack.minWeight) / maxBarWeight) * barW;
+  ctx.fillStyle = '#c8eadb';
+  ctx.fillRect(greenStart, barY + 2, greenWidth, barH - 4);
+  ctx.strokeStyle = '#1d7a56';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(greenStart, barY + 1, greenWidth, barH - 2);
+
+  const clampedW = Math.min(maxBarWeight, Math.max(0, displayedWeight));
+  const needleX = barX + (clampedW / maxBarWeight) * barW;
+  ctx.fillStyle = '#17212b';
+  ctx.fillRect(needleX - 2, barY - 4, 4, barH + 8);
+
+  // Prato da balança
+  roundRect(ctx, SCALE_PLATTER.x + 28, SCALE_PLATTER.y + SCALE_PLATTER.h - 4, SCALE_PLATTER.w - 56, 10, 4, '#cfd9e1');
+  const packOpt = PACKAGING_OPTIONS.find(o => o.id === pack.selectedPackage);
+  roundRect(
+    ctx, SCALE_PLATTER.x, SCALE_PLATTER.y + sink, SCALE_PLATTER.w, SCALE_PLATTER.h, 10,
+    '#f4f7f9',
+    packOpt ? '#1d4e68' : '#cfd9e1',
+    packOpt ? 2 : 1.4,
+  );
+  if (packOpt) {
+    drawSelectedPackageArt(packOpt.id, SCALE_PLATTER.x, SCALE_PLATTER.y + sink, SCALE_PLATTER.w, SCALE_PLATTER.h);
+    label(ctx, packOpt.name, SCALE_PLATTER.x + 20, SCALE_PLATTER.y + sink + 23, '#5d6d7c', 11, 'left', '600');
+  } else {
+    label(ctx, 'Selecione a embalagem acima', SCALE_PLATTER.x + SCALE_PLATTER.w / 2, SCALE_PLATTER.y + 66, '#7a8a98', 13, 'center', '500');
+  }
+
+  // Botão Selar no canvas
+  const canSeal = Boolean(pack.selectedPackage) && actualWeight > 0 && state.breakUntil === null;
+  roundRect(
+    ctx, SEAL_BTN_RECT.x, SEAL_BTN_RECT.y, SEAL_BTN_RECT.w, SEAL_BTN_RECT.h, 8,
+    canSeal ? (inRange ? '#1d7a56' : '#1d4e68') : '#e6ecf0',
+    null,
+  );
+  label(
+    ctx,
+    'Selar e entregar',
+    SEAL_BTN_RECT.x + SEAL_BTN_RECT.w / 2,
+    SEAL_BTN_RECT.y + 28,
+    canSeal ? '#ffffff' : '#8a9aa8',
+    14,
+    'center',
+    '700',
+  );
+
+  let onScaleIdx = 0;
+  for (const piece of pack.trayPieces) {
+    if (draggingPackPieceId === piece.id) continue;
+    const pos = piece.onScale ? getScalePieceCenter(onScaleIdx++, sink) : getTraySlotCenter(piece.traySlot);
+    drawPackCutPiece(piece, pos.x, pos.y, false);
+  }
+  if (draggingPackPieceId) {
+    const dragged = pack.trayPieces.find(p => p.id === draggingPackPieceId);
+    if (dragged) {
+      const tremor = getFatigueTremor(state);
+      const dx = reducedMotion.matches ? 0 : tremor.dx * 0.6;
+      const dy = reducedMotion.matches ? 0 : tremor.dy * 0.6;
+      drawPackCutPiece(dragged, pointerPos.x + dx, pointerPos.y + dy, true);
+    }
+  }
+}
+
+function drawPackCutPiece(piece, x, y, lifted) {
+  ctx.save();
+  ctx.translate(x, y);
+  if (lifted) ctx.scale(1.1, 1.1);
+  const p = cutPortionPaths[piece.shapeIndex % cutPortionPaths.length];
+  ellipse(ctx, 2, lifted ? 19 : 13, 33, 9, 'rgba(20, 36, 48, 0.14)');
+  const fill = state.packaging?.meatType === 'assar' ? chickenRoast : chickenBreast;
+  shape(ctx, p, fill, lifted ? '#1d4e68' : chickenStroke, lifted ? 2.4 : 1.6);
+  monoLabel(ctx, `${piece.weight}g`, 0, 5, '#17212b', 11, 'center');
+  ctx.restore();
+}
+
+// ============================================================
+// EFEITOS DE FADIGA, PAUSA NR-36 E LOOP PRINCIPAL
+// ============================================================
 let state = createShift();
 let running = false;
 let paused = false;
 let pausedAt = 0;
 let pauseOffset = 0;
-const pauses = [];
 let frame = 0;
-let guideEnabled = false;
-let guideInPerfect = false;
-let lastBeltDistance = 0;
-let slatDistance = 0;
 let lastFrame = 0;
-let wallStartedAt = 0;
 let lastDraw = 0;
 let feedbackUntil = 0;
 let feedbackPriority = 0;
@@ -385,49 +961,97 @@ let seenEvents = 0;
 let flash = 0;
 let shake = 0;
 
+let pointerPos = { x: 640, y: 310 };
+let hoveredPieceId = null;
+let draggingPackPieceId = null;
+
 const gameTime = (timestamp) => timestamp - pauseOffset;
 
-function drawBreak() {
-  if (state.breakUntil === null) return;
-  context.fillStyle = '#06121ab8';
-  context.fillRect(0, 0, WIDTH, HEIGHT);
-  const seconds = ((state.breakUntil - state.elapsed) / 1000).toFixed(1).replace('.', ',');
-  tag(`PAUSA NR-36 · ${seconds} s`, WIDTH / 2, 230, '#0b2630', '#a3ffff', 22);
-  tag('A fadiga diminui, mas a esteira não para.', WIDTH / 2, 268, '#0b141d', '#c3cdd3', 14);
+function drawFatigueEffects() {
+  const f = state.fatigue;
+  if (f <= 0.05) return;
+  const pulse = reducedMotion.matches ? 0 : (0.5 + 0.5 * Math.sin(state.elapsed / 250));
+  const innerRadius = Math.max(120, 270 - f * 140 - pulse * f * 18);
+  const outerRadius = Math.max(410, 620 - f * 140);
+  const vig = ctx.createRadialGradient(500, 260, innerRadius, 500, 260, outerRadius);
+  vig.addColorStop(0, 'rgba(23, 33, 43, 0)');
+  vig.addColorStop(1, `rgba(23, 33, 43, ${Math.min(0.68, f * 0.62)})`);
+  ctx.fillStyle = vig;
+  ctx.fillRect(-20, -20, WIDTH + 40, HEIGHT + 40);
+
+  if (f > 0.58) {
+    const strain = (f - 0.58) / 0.42;
+    const redVig = ctx.createRadialGradient(500, 260, 175, 500, 260, 560);
+    redVig.addColorStop(0, 'rgba(196, 61, 59, 0)');
+    redVig.addColorStop(1, `rgba(196, 61, 59, ${(0.08 + pulse * 0.18) * strain})`);
+    ctx.fillStyle = redVig;
+    ctx.fillRect(-20, -20, WIDTH + 40, HEIGHT + 40);
+  }
+  if (running && state.breakUntil === null && f >= 0.65) {
+    const labelText = f >= 0.85
+      ? 'Exaustão crítica · pressione P (Pausa NR-36)'
+      : 'Fadiga alta · considere uma Pausa NR-36 (P)';
+    pillTag(labelText, WIDTH / 2, 32, f >= 0.85 ? '#c43d3b' : '#b86b11', '#ffffff', 11);
+  }
+}
+
+function drawOverlays() {
+  if (state.elapsed < state.injuredUntil) {
+    ctx.fillStyle = 'rgba(196, 61, 59, 0.28)';
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    const seconds = ((state.injuredUntil - state.elapsed) / 1000).toFixed(1).replace('.', ',');
+    pillTag(`Acidente · Curativo (${seconds} s)`, WIDTH / 2, HEIGHT / 2, '#c43d3b', '#ffffff', 16);
+  }
+  if (state.breakUntil !== null) {
+    ctx.fillStyle = 'rgba(243, 245, 247, 0.82)';
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    const seconds = ((state.breakUntil - state.elapsed) / 1000).toFixed(1).replace('.', ',');
+    pillTag(`Pausa NR-36 · ${seconds} s`, WIDTH / 2, 232, '#1d4e68', '#ffffff', 18);
+    label(ctx, 'Recuperando fadiga · o relógio do turno continua correndo.', WIDTH / 2, 270, '#445564', 13, 'center', '600');
+  }
 }
 
 function draw(now) {
   const dt = Math.min(100, Math.max(0, now - lastDraw));
   lastDraw = now;
-  context.save();
-  if (shake > 0 && !reducedMotion.matches) {
-    context.translate((Math.random() - .5) * shake * 12, (Math.random() - .5) * shake * 12);
+  ctx.save();
+
+  const fatigueShake = running && state.breakUntil === null && state.fatigue >= 0.38
+    ? ((state.fatigue - 0.38) / 0.62) * 4.8
+    : 0;
+  const totalShake = shake * 11 + fatigueShake;
+  if (totalShake > 0.2 && !reducedMotion.matches) {
+    ctx.translate((Math.random() - 0.5) * totalShake * 2, (Math.random() - 0.5) * totalShake * 2);
   }
-  context.drawImage(background, 0, 0);
-  drawBelt(reducedMotion.matches ? 0 : state.elapsed * state.speed / 1000);
-  const target = running ? grabbable(state) : demo[2];
-  const pieces = running ? state.pieces : demo;
-  for (const piece of pieces) drawBeltPiece(piece, piece === target && !state.bench && state.breakUntil === null && state.elapsed >= state.injuredUntil);
-  const strikeAge = strike && strike.id === state.bench?.id && !reducedMotion.matches
-    ? state.elapsed - strike.startedAt : Infinity;
-  drawBench(strikeAge);
-  drawKnife(strikeAge);
-  drawDressing();
-  drawParticles(dt);
-  context.globalAlpha = .3 + state.fatigue * .6;
-  context.fillStyle = vignette;
-  context.fillRect(0, 0, WIDTH, HEIGHT);
-  context.globalAlpha = 1;
-  drawBreak();
+
+  ctx.drawImage(background, 0, 0);
+
+  if (!running || state.phase === PHASES.INSPECTION) {
+    drawInspectionPhase();
+    drawColdMist();
+  } else if (state.phase === PHASES.CUTTING) {
+    drawCuttingPhase();
+    drawColdMist();
+  } else if (state.phase === PHASES.PACKAGING) {
+    drawPackagingPhase();
+  }
+
+  drawJuice(dt);
+  drawFatigueEffects();
+  drawOverlays();
+
   if (flash > 0) {
-    context.fillStyle = `rgba(200, 20, 30, ${flash * .35})`;
-    context.fillRect(-20, -20, WIDTH + 40, HEIGHT + 40);
+    ctx.fillStyle = `rgba(196, 61, 59, ${flash * 0.32})`;
+    ctx.fillRect(-20, -20, WIDTH + 40, HEIGHT + 40);
   }
-  context.restore();
+  ctx.restore();
   flash = Math.max(0, flash - dt / 500);
   shake = Math.max(0, shake - dt / 350);
 }
 
+// ============================================================
+// HUD MINIMALISTA, ÁUDIO E FEEDBACK
+// ============================================================
 const hud = {
   meter: byId('fatigue'),
   fatigue: byId('fatigue-value'),
@@ -437,73 +1061,121 @@ const hud = {
   remaining: byId('time-left'),
   processed: byId('processed'),
   losses: byId('losses'),
-  points: byId('points'),
   deductions: byId('deductions'),
+  orderBanner: byId('order-banner'),
+  phaseHint: byId('phase-hint'),
+  pillInspection: byId('pill-inspection'),
+  pillCutting: byId('pill-cutting'),
+  pillPackaging: byId('pill-packaging'),
 };
+
 const grabButton = byId('grab');
 const cutButton = byId('cut');
 const breakButton = byId('break');
+const sealButton = byId('seal');
+const endShiftTopButton = byId('end-shift');
 const feedback = byId('feedback');
 const audioButton = byId('audio');
-let audioContext;
-let hum = null;
-const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
-byId('target').textContent = String(TARGET);
+byId('target').textContent = String(TARGET_ORDERS);
 
-function updateText(element, value) {
-  if (element.textContent !== value) element.textContent = value;
+const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+
+function updateText(el, value) {
+  if (el && el.textContent !== value) el.textContent = value;
 }
 
 function percent(value) {
   return `${Math.round(value * 100)}%`;
 }
 
-function plural(count, one, many) {
-  return `${count} ${count === 1 ? one : many}`;
-}
+const PHASE_HINTS = {
+  [PHASES.INSPECTION]: 'Clique nos frangos infectados na esteira rápida antes que passem para o corte.',
+  [PHASES.CUTTING]: 'E ou clique pega o frango · Clique ou Espaço corta em CORTE AGORA · E devolve.',
+  [PHASES.PACKAGING]: 'Escolha a embalagem compatível, arraste os cortes até a faixa verde e clique em Selar.',
+};
 
 function updateHud() {
-  const minutes = Math.floor(state.elapsed / SHIFT_MS * 480);
-  const two = (value) => String(value).padStart(2, '0');
+  const minutes = Math.floor((state.elapsed / SHIFT_MS) * 480);
+  const two = (v) => String(v).padStart(2, '0');
   updateText(hud.clock, `${two(6 + Math.floor(minutes / 60))}:${two(minutes % 60)}`);
-  updateText(hud.hour, `Hora ${state.hour + 1} de ${HOURS} · esteira ${state.speed}`);
-  updateText(hud.remaining, `${Math.ceil((SHIFT_MS - state.elapsed) / 1000)} s restantes`);
-  updateText(hud.processed, String(state.processed));
-  updateText(hud.losses, `${plural(state.lost, 'perdida', 'perdidas')} · ${plural(state.accidents, 'acidente', 'acidentes')}`);
-  updateText(hud.points, `${state.points} pontos`);
-  updateText(hud.deductions, `Descontos simulados: ${money.format(report(state).deductions / 100)}`);
+  updateText(hud.hour, `H${state.hour + 1}/${HOURS}`);
+  updateText(hud.remaining, `${Math.ceil((SHIFT_MS - state.elapsed) / 1000)}s`);
+  updateText(hud.processed, String(state.ordersCompleted));
+
+  const rep = report(state);
+  updateText(hud.losses, `${rep.totalLosses} perdas · ${state.accidents} acid.`);
+  updateText(hud.deductions, `-${money.format(rep.deductions / 100)}`);
   updateText(hud.fatigue, percent(state.fatigue));
   if (hud.meter.value !== state.fatigue) hud.meter.value = state.fatigue;
 
   const status = breakStatus(state);
-  let breakText = 'Pausa NR-36 disponível';
+  let breakText = 'NR-36 OK';
   let breakMode = 'ready';
   if (status.reason === 'break') {
-    breakText = `Em pausa · ${Math.ceil(status.remaining / 1000)} s`;
+    breakText = `Pausa ${Math.ceil(status.remaining / 1000)}s`;
     breakMode = 'active';
   } else if (status.reason === 'cooldown') {
-    breakText = `Próxima pausa em ${Math.ceil(status.remaining / 1000)} s`;
+    breakText = `Recarga ${Math.ceil(status.remaining / 1000)}s`;
     breakMode = 'wait';
   } else if (status.reason === 'busy') {
-    breakText = 'Devolva a peça para pausar';
+    breakText = 'Devolva peça';
     breakMode = 'wait';
   } else if (!running) {
-    breakText = 'Pausa NR-36';
+    breakText = 'NR-36';
     breakMode = 'wait';
+  } else if (state.fatigue >= 0.65) {
+    breakText = 'Pausar (P)';
+    breakMode = 'urgent';
   }
   updateText(hud.breakState, breakText);
   hud.breakState.dataset.state = breakMode;
 
+  const phaseOrder = [PHASES.INSPECTION, PHASES.CUTTING, PHASES.PACKAGING];
+  const currentIdx = phaseOrder.indexOf(state.phase);
+  [hud.pillInspection, hud.pillCutting, hud.pillPackaging].forEach((pill, idx) => {
+    pill.dataset.active = String(running && idx === currentIdx);
+    pill.dataset.done = String(running && idx < currentIdx);
+  });
+
+  if (state.order) {
+    const packName = PACKAGING_OPTIONS.find(p => p.id === state.order.requiredPackage)?.name ?? '';
+    updateText(
+      hud.orderBanner,
+      `#${state.order.number} ${state.order.name} · ${packName} (${state.order.minWeight}–${state.order.maxWeight}g)`,
+    );
+  }
+  updateText(hud.phaseHint, PHASE_HINTS[state.phase] ?? '');
+
   const playing = running && !paused;
-  cutButton.hidden = !playing;
+  endShiftTopButton.hidden = !running;
   breakButton.disabled = !playing || !status.ready;
-  grabButton.disabled = !playing || state.breakUntil !== null || (!state.bench && (state.elapsed < state.injuredUntil || !grabbable(state)));
-  const mode = state.bench ? 'release' : 'grab';
-  if (grabButton.dataset.mode !== mode) {
-    grabButton.dataset.mode = mode;
-    grabButton.innerHTML = `${mode === 'release' ? 'Devolver peça' : 'Pegar peça'} <kbd>E</kbd>`;
+  breakButton.dataset.urgent = String(playing && status.ready && state.fatigue >= 0.65);
+
+  const isCut = playing && state.phase === PHASES.CUTTING && Boolean(state.cutting);
+  grabButton.hidden = !isCut;
+  cutButton.hidden = !isCut;
+  if (isCut) {
+    const hasBench = Boolean(state.cutting.bench);
+    grabButton.disabled = state.breakUntil !== null || (!hasBench && (state.elapsed < state.injuredUntil || !grabbable(state)));
+    const mode = hasBench ? 'release' : 'grab';
+    if (grabButton.dataset.mode !== mode) {
+      grabButton.dataset.mode = mode;
+      grabButton.innerHTML = `${mode === 'release' ? 'Devolver' : 'Pegar'} <kbd>E</kbd>`;
+    }
+    cutButton.disabled = state.breakUntil !== null || state.elapsed < state.injuredUntil || !hasBench || state.cutting.bench.cut !== null;
+  }
+
+  const isPack = playing && state.phase === PHASES.PACKAGING && Boolean(state.packaging);
+  sealButton.hidden = !isPack;
+  if (isPack) {
+    const { actualWeight } = getScaleWeight(state);
+    sealButton.disabled = state.breakUntil !== null || !state.packaging.selectedPackage || actualWeight <= 0;
   }
 }
+
+// Web Audio procedural
+let audioContext;
+let hum = null;
 
 function soundOn() {
   return audioButton.getAttribute('aria-pressed') === 'true' && audioContext?.state === 'running';
@@ -515,7 +1187,7 @@ function unlockAudio() {
     audioContext ??= new AudioContext();
     if (audioContext.state !== 'running') audioContext.resume().catch(() => {});
   } catch {
-    // O jogo continua jogável se o navegador não abrir um dispositivo de áudio.
+    // Sem áudio.
   }
 }
 
@@ -527,8 +1199,8 @@ function startHum() {
   oscillator.type = 'sawtooth';
   oscillator.frequency.value = 46;
   filter.type = 'lowpass';
-  filter.frequency.value = 180;
-  gain.gain.value = .018;
+  filter.frequency.value = 170;
+  gain.gain.value = 0.014;
   oscillator.connect(filter).connect(gain).connect(audioContext.destination);
   oscillator.start();
   hum = { oscillator, gain };
@@ -537,25 +1209,25 @@ function startHum() {
 function stopHum() {
   if (!hum) return;
   const now = audioContext.currentTime;
-  hum.gain.gain.setTargetAtTime(0, now, .05);
-  hum.oscillator.stop(now + .3);
+  hum.gain.gain.setTargetAtTime(0, now, 0.05);
+  hum.oscillator.stop(now + 0.3);
   hum = null;
 }
 
-function tone(frequencies, duration, { type = 'sine', volume = .05, slide = 1, delay = 0 } = {}) {
+function tone(frequencies, duration, { type = 'sine', volume = 0.05, slide = 1, delay = 0 } = {}) {
   if (!soundOn()) return;
   const start = audioContext.currentTime + delay;
   for (const frequency of frequencies) {
-    const oscillator = audioContext.createOscillator();
+    const osc = audioContext.createOscillator();
     const gain = audioContext.createGain();
-    oscillator.type = type;
-    oscillator.frequency.setValueAtTime(frequency, start);
-    oscillator.frequency.exponentialRampToValueAtTime(frequency * slide, start + duration);
+    osc.type = type;
+    osc.frequency.setValueAtTime(frequency, start);
+    osc.frequency.exponentialRampToValueAtTime(frequency * slide, start + duration);
     gain.gain.setValueAtTime(volume, start);
-    gain.gain.exponentialRampToValueAtTime(.001, start + duration);
-    oscillator.connect(gain).connect(audioContext.destination);
-    oscillator.start(start);
-    oscillator.stop(start + duration + .02);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+    osc.connect(gain).connect(audioContext.destination);
+    osc.start(start);
+    osc.stop(start + duration + 0.02);
   }
 }
 
@@ -576,104 +1248,163 @@ function noise(duration, frequency, volume, filterType = 'lowpass') {
 }
 
 const sounds = {
-  perfect: () => tone([1040, 1760, 2600], .16, { volume: .05, slide: .84 }),
-  good: () => tone([910, 1540], .14, { volume: .045, slide: .84 }),
-  error: () => noise(.07, 1600, .2),
-  accident: () => { noise(.14, 700, .5); tone([180], .3, { type: 'square', volume: .05, slide: .6 }); },
-  grab: () => tone([240], .09, { type: 'triangle', volume: .09, slide: .7 }),
-  done: () => { tone([520], .1, { type: 'triangle', volume: .07 }); tone([780], .14, { type: 'triangle', volume: .06, delay: .08 }); },
-  bad: () => tone([200], .16, { type: 'square', volume: .04, slide: .8 }),
-  lost: () => tone([150], .25, { type: 'sawtooth', volume: .04, slide: .7 }),
-  supervisor: () => { tone([620], .12, { type: 'square', volume: .035 }); tone([440], .16, { type: 'square', volume: .035, delay: .14 }); },
-  break: () => tone([440, 660], .5, { volume: .05, slide: 1.2 }),
-  blocked: () => tone([300], .06, { type: 'triangle', volume: .04 }),
-  clack: () => noise(.018, 2600, .035, 'bandpass'),
+  ok: () => tone([720, 1080], 0.12, { volume: 0.045, slide: 1.05 }),
+  perfect: () => tone([1040, 1760, 2600], 0.16, { volume: 0.05, slide: 0.84 }),
+  good: () => tone([910, 1540], 0.14, { volume: 0.045, slide: 0.84 }),
+  warn: () => tone([240], 0.16, { type: 'square', volume: 0.04, slide: 0.78 }),
+  accident: () => { noise(0.15, 680, 0.5); tone([170], 0.32, { type: 'square', volume: 0.05, slide: 0.55 }); },
+  delivered: () => { tone([520, 780], 0.12, { type: 'triangle', volume: 0.06 }); tone([1040], 0.2, { type: 'triangle', volume: 0.06, delay: 0.1 }); },
+  phase: () => tone([560, 840], 0.14, { type: 'triangle', volume: 0.05 }),
+  break: () => tone([440, 660], 0.45, { volume: 0.05, slide: 1.2 }),
+  click: () => tone([340], 0.06, { type: 'triangle', volume: 0.05 }),
 };
 
-function announce(tone, message, now, priority = 1) {
+function announce(kind, message, now, priority = 1) {
   if (now < feedbackUntil && priority < feedbackPriority) return;
-  feedback.dataset.kind = tone;
+  feedback.dataset.kind = kind;
   feedback.textContent = message;
-  feedbackUntil = now + (priority > 1 ? 2200 : 1650);
+  feedbackUntil = now + (priority > 1 ? 2200 : 1500);
   feedbackPriority = priority;
 }
 
 const blockedMessages = {
-  'no-piece': 'Bancada vazia · pressione E para pegar uma peça',
-  break: 'Em pausa · aguarde o fim da pausa',
-  injured: 'Mão ferida · aguarde o curativo',
-  resolved: 'Corte encerrado · pressione E para devolver',
-  busy: 'Devolva a peça à esteira antes da pausa',
-  cooldown: 'Pausa indisponível por enquanto',
+  break: 'Em pausa NR-36 · recuperando',
+  injured: 'Mão ferida · aguarde curativo',
+  cooldown: 'Pausa NR-36 em recarga',
+  busy: 'Devolva o frango antes da pausa',
+  'no-piece': 'Bancada vazia · E ou clique na esteira',
+  resolved: 'Corte concluído · E para devolver',
+  'no-package': 'Selecione a embalagem compatível',
+  'empty-scale': 'Coloque cortes na balança primeiro',
 };
 
 function presentEvent(event, now) {
   switch (event.kind) {
-    case 'perfect':
-    case 'good': {
+    case 'inspect-discard-ok':
+      announce('good', `Frango infectado descartado · +${event.points} pts`, now);
+      sounds.ok();
+      break;
+    case 'inspect-discard-wrong':
+      announce('warn', 'Descartou frango saudável! (-desconto)', now, 2);
+      shake = 0.5;
+      sounds.warn();
+      break;
+    case 'inspect-missed-defect':
+      announce('danger', 'Frango infectado escapou para o corte!', now, 2);
+      exitSensorFlash = { color: 'rgba(196, 61, 59, 0.24)', isBad: true, until: state.elapsed + 360 };
+      spawnFloatingText('INFECTADO!', WIDTH - 72, BELT_Y - 30, '#c43d3b');
+      shake = 0.55;
+      sounds.warn();
+      break;
+    case 'inspect-approved':
+      exitSensorFlash = { color: 'rgba(29, 122, 86, 0.22)', isBad: false, until: state.elapsed + 240 };
+      spawnFloatingText('OK', WIDTH - 64, BELT_Y - 26, '#1d7a56');
+      sounds.click();
+      break;
+    case 'phase-change':
+      draggingPackPieceId = null;
+      strike = null;
+      if (event.phase === PHASES.CUTTING) {
+        const infNote = event.infectedInBatch > 0 ? ` · ${event.infectedInBatch} infectado(s) no lote` : '';
+        announce(event.infectedInBatch > 0 ? 'warn' : 'good', `Estação 2 · Corte (${event.order})${infNote}`, now, 2);
+      } else if (event.phase === PHASES.PACKAGING) {
+        announce('good', `Estação 3 · Embalagem (${event.order})`, now, 2);
+      } else {
+        announce('good', `Pedido #${state.order?.number} · Inspeção`, now, 2);
+      }
+      sounds.phase();
+      break;
+    case 'grab':
+      benchTween = { id: event.id, startedAt: state.elapsed };
+      announce(event.defective ? 'danger' : 'good', event.defective ? 'Frango infectado! Aperte E para devolver sem cortar' : 'Espere CORTE AGORA', now);
+      sounds.click();
+      break;
+    case 'cut-perfect':
+    case 'cut-good':
       strike = { id: event.id, startedAt: state.elapsed };
-      const quality = event.kind === 'perfect' ? 'Corte perfeito' : 'Bom corte';
-      const streak = event.streak >= 3 ? ` · sequência ${event.streak} (+bônus)` : '';
-      announce('good', `${quality} · +${event.points} pontos · E para devolver${streak}`, now);
-      sounds[event.kind]();
+      announce('good', `${event.kind === 'cut-perfect' ? 'Corte perfeito' : 'Bom corte'} +${event.points} · E devolve`, now);
+      spawnFloatingText(event.kind === 'cut-perfect' ? `+${event.points} Perfeito` : `+${event.points}`, BENCH.x, BENCH.y - 44, event.kind === 'cut-perfect' ? '#1d7a56' : '#b86b11');
+      if (event.kind === 'cut-perfect') spawnParticles(BENCH.x, BENCH.y, 14, ['#1d7a56', '#77d9b3', '#ffffff'], 95);
+      sounds[event.kind === 'cut-perfect' ? 'perfect' : 'good']();
       break;
-    }
-    case 'error':
-      announce('warn', 'Corte cedo demais · E para devolver', now);
-      sounds.error();
+    case 'cut-error':
+      announce('warn', 'Corte cedo demais · E devolve', now, 2);
+      spawnFloatingText('Cedo demais', BENCH.x, BENCH.y - 44, '#b86b11');
+      shake = 0.35;
+      sounds.warn();
       break;
-    case 'accident': {
-      announce('danger', 'Acidente · tempo esgotado · curativo e desconto', now, 3);
-      spawnParticles(BENCH, BENCH, 30, ['#c2273b', '#8d1726', '#ff5a5a'], 120);
-      flash = 1;
-      shake = 1;
+    case 'cut-contaminated':
+      announce('danger', 'Contaminação! Cortou frango infectado (-desconto)', now, 3);
+      spawnFloatingText('Contaminado!', BENCH.x, BENCH.y - 44, '#c43d3b');
+      flash = 0.6;
+      shake = 0.75;
+      sounds.warn();
+      break;
+    case 'cut-done':
+      sounds.ok();
+      break;
+    case 'cut-bad':
+      announce('warn', 'Devolvido incompleto · desconto', now, 2);
+      sounds.warn();
+      break;
+    case 'infected-avoided':
+      announce('good', 'Infectado removido sem contaminar', now);
+      sounds.click();
+      break;
+    case 'cut-lost':
+      announce('warn', 'Frango perdido no fim da esteira', now, 2);
+      sounds.warn();
+      break;
+    case 'accident':
+      announce('danger', 'Acidente · tempo esgotado! Curativo e desconto', now, 3);
+      spawnParticles(BENCH.x - 40, BENCH.y, 28, ['#c43d3b', '#962726', '#f28b89'], 125);
+      spawnFloatingText('Acidente!', BENCH.x, BENCH.y - 40, '#c43d3b');
+      flash = 0.9;
+      shake = 0.9;
       sounds.accident();
       break;
-    }
-    case 'grab':
-      announce('good', event.guided ? 'Primeira peça guiada · espere CORTE AGORA' : `${typeNames[event.type]} na bancada`, now);
-      sounds.grab();
+    case 'package-select':
+    case 'scale-add':
+    case 'scale-remove':
+      sounds.click();
       break;
-    case 'empty':
-      announce('warn', 'Nenhuma peça ao alcance', now);
-      sounds.blocked();
+    case 'order-delivered':
+      announce('good', `Pedido #${event.orderNumber} entregue (${event.weight}g) · +${event.points} pts`, now, 2);
+      spawnParticles(SCALE_PLATTER.x + 200, SCALE_PLATTER.y + 40, 22, ['#1d7a56', '#1d4e68', '#d98218'], 110);
+      sealBanner = { text: 'Pedido entregue', color: '#1d7a56', until: state.elapsed + 1100 };
+      sounds.delivered();
       break;
-    case 'done':
-      announce('good', 'Peça processada · de volta à esteira', now);
-      sounds.done();
+    case 'package-wrong':
+      announce('danger', 'Embalagem incompatível! Pacote rejeitado', now, 3);
+      sealBanner = { text: 'Embalagem errada', color: '#c43d3b', until: state.elapsed + 1100 };
+      shake = 0.55;
+      sounds.warn();
       break;
-    case 'bad':
-      announce('warn', 'Peça devolvida incompleta · desconto', now, 2);
-      sounds.bad();
+    case 'package-weight-error':
+      announce('danger', `Peso fora da faixa (${event.actualWeight}g)! Rejeitado`, now, 3);
+      sealBanner = { text: 'Peso rejeitado', color: '#c43d3b', until: state.elapsed + 1100 };
+      shake = 0.55;
+      sounds.warn();
       break;
-    case 'lost':
-      if (state.lost % 3 === 0 && !state.finished) {
-        announce('warn', 'Supervisor: peças passando direto! Mais rápido!', now, 2);
-        sounds.supervisor();
-      } else {
-        announce('warn', 'Peça perdida no fim da esteira', now);
-        sounds.lost();
-      }
-      break;
-    case 'hour': {
-      const behind = event.processed < event.expected;
-      announce(behind ? 'warn' : 'good', behind
-        ? `Supervisor: ritmo abaixo da meta (${event.processed} de ${event.expected})`
-        : `Hora ${event.hour + 1} · meta até agora ${event.expected}`, now, 2);
-      sounds.supervisor();
-      break;
-    }
     case 'break':
-      announce('good', 'Pausa NR-36 · a esteira não para', now, 2);
+      draggingPackPieceId = null;
+      announce('good', 'Pausa NR-36 · recuperando fadiga', now, 2);
       sounds.break();
       break;
     case 'break-end':
-      announce('good', 'Fim da pausa · de volta ao posto', now);
-      sounds.grab();
+      announce('good', 'Fim da pausa · de volta à linha', now);
+      sounds.ok();
       break;
+    case 'hour': {
+      const behind = event.ordersCompleted < event.expected;
+      if (behind) {
+        announce('warn', `Hora ${event.hour + 1} · abaixo da meta (${event.ordersCompleted}/${event.expected})`, now, 2);
+      }
+      break;
+    }
     case 'blocked':
       announce('warn', blockedMessages[event.reason] ?? 'Ação indisponível', now);
-      sounds.blocked();
+      sounds.click();
       break;
     default:
   }
@@ -684,8 +1415,250 @@ function presentEvents() {
   while (seenEvents < state.events.length) presentEvent(state.events[seenEvents++], now);
 }
 
-// Recorde local, só como conveniência: tudo funciona sem armazenamento.
-const RECORD_KEY = 'turno-na-esteira:recorde';
+// ============================================================
+// INTERAÇÕES DE PONTEIRO
+// ============================================================
+function canvasPoint(event) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (event.clientX - rect.left) * (WIDTH / rect.width),
+    y: (event.clientY - rect.top) * (HEIGHT / rect.height),
+  };
+}
+
+function hitTestPieceList(list, pt) {
+  if (!list) return null;
+  for (let i = list.length - 1; i >= 0; i--) {
+    const p = list[i];
+    const dx = (pt.x - p.x) / 72;
+    const dy = (pt.y - p.y) / 44;
+    if (dx * dx + dy * dy <= 1) return p;
+  }
+  return null;
+}
+
+function hitTestRect(pt, rect) {
+  return pt.x >= rect.x && pt.x <= rect.x + rect.w && pt.y >= rect.y && pt.y <= rect.y + rect.h;
+}
+
+function hitTestPackPiece(pt) {
+  if (!state.packaging) return null;
+  let onScaleIdx = 0;
+  const candidates = [];
+  for (const piece of state.packaging.trayPieces) {
+    const pos = piece.onScale
+      ? getScalePieceCenter(onScaleIdx++)
+      : getTraySlotCenter(piece.traySlot);
+    candidates.push({ piece, pos });
+  }
+  for (let i = candidates.length - 1; i >= 0; i--) {
+    const { piece, pos } = candidates[i];
+    if (Math.hypot(pt.x - pos.x, pt.y - pos.y) <= 42) return piece;
+  }
+  return null;
+}
+
+canvas.addEventListener('pointerdown', (event) => {
+  if (!running || paused || event.button === 2) return;
+  unlockAudio();
+  canvas.focus({ preventScroll: true });
+  const pt = canvasPoint(event);
+  pointerPos = pt;
+  const now = gameTime(performance.now());
+
+  if (state.phase === PHASES.INSPECTION) {
+    const hit = hitTestPieceList(state.inspection?.pieces, pt);
+    if (hit) {
+      const snapshot = { x: hit.x, y: hit.y, meatType: hit.meatType, defective: hit.defective, defectKind: hit.defectKind };
+      const outcome = inspectClick(state, hit.id, now);
+      if (outcome === 'discard-ok' || outcome === 'discard-wrong') {
+        discardAnims.push({ ...snapshot, life: 0, max: 320 });
+        spawnFloatingText(
+          outcome === 'discard-ok' ? '+40' : 'Saudável!',
+          snapshot.x,
+          snapshot.y - 24,
+          outcome === 'discard-ok' ? '#1d7a56' : '#b86b11',
+        );
+      }
+      presentEvents();
+      updateHud();
+    }
+    return;
+  }
+
+  if (state.phase === PHASES.CUTTING && state.cutting) {
+    if (!state.cutting.bench) {
+      const hit = hitTestPieceList(state.cutting.pieces.filter(p => !p.returned && playable(p.x)), pt);
+      if (hit) grabCutPiece(state, now, hit.id);
+      else grabCutPiece(state, now);
+    } else if (state.cutting.bench.cut === null) {
+      cutBenchPiece(state, now);
+    } else {
+      releaseCutPiece(state, now);
+    }
+    presentEvents();
+    updateHud();
+    return;
+  }
+
+  if (state.phase === PHASES.PACKAGING) {
+    for (const card of PACK_CARD_RECTS) {
+      if (hitTestRect(pt, card)) {
+        selectPackaging(state, card.id, now);
+        presentEvents();
+        updateHud();
+        return;
+      }
+    }
+    if (hitTestRect(pt, SEAL_BTN_RECT)) {
+      sealPackage(state, now);
+      presentEvents();
+      updateHud();
+      return;
+    }
+    const piece = hitTestPackPiece(pt);
+    if (piece) {
+      canvas.setPointerCapture(event.pointerId);
+      draggingPackPieceId = piece.id;
+    }
+  }
+});
+
+canvas.addEventListener('contextmenu', (event) => {
+  if (!running || paused) return;
+  if (state.phase === PHASES.CUTTING) {
+    event.preventDefault();
+    unlockAudio();
+    toggleCutPiece(state, gameTime(performance.now()));
+    presentEvents();
+    updateHud();
+  }
+});
+
+canvas.addEventListener('pointermove', (event) => {
+  const pt = canvasPoint(event);
+  pointerPos = pt;
+  if (!running || paused) return;
+
+  if (state.phase === PHASES.INSPECTION) {
+    const hit = hitTestPieceList(state.inspection?.pieces, pt);
+    hoveredPieceId = hit ? hit.id : null;
+    canvas.style.cursor = hit ? 'pointer' : 'crosshair';
+    return;
+  }
+
+  if (state.phase === PHASES.CUTTING) {
+    canvas.style.cursor = 'pointer';
+    return;
+  }
+
+  if (state.phase === PHASES.PACKAGING) {
+    const overInteractive = draggingPackPieceId
+      || hitTestPackPiece(pt)
+      || PACK_CARD_RECTS.some(r => hitTestRect(pt, r))
+      || hitTestRect(pt, SEAL_BTN_RECT);
+    canvas.style.cursor = draggingPackPieceId ? 'grabbing' : (overInteractive ? 'pointer' : 'default');
+  }
+});
+
+function finishPointer(event) {
+  if (!draggingPackPieceId) return;
+  const id = draggingPackPieceId;
+  draggingPackPieceId = null;
+  if (!running || paused) return;
+  const pt = canvasPoint(event);
+  const now = gameTime(performance.now());
+  const dropOnScale = pt.x >= SCALE_RECT.x - 16;
+  setPieceOnScale(state, id, dropOnScale, now);
+  presentEvents();
+  updateHud();
+}
+
+canvas.addEventListener('pointerup', finishPointer);
+canvas.addEventListener('pointercancel', () => { draggingPackPieceId = null; });
+
+// ============================================================
+// GRÁFICO DE FADIGA (LIGHT EDITORIAL)
+// ============================================================
+function drawFatigueChart(result) {
+  const chart = byId('fatigue-chart');
+  if (!chart) return;
+  const c = chart.getContext('2d');
+  const w = chart.width;
+  const h = chart.height;
+  const pad = { l: 42, r: 16, t: 14, b: 26 };
+  const plotW = w - pad.l - pad.r;
+  const plotH = h - pad.t - pad.b;
+
+  c.clearRect(0, 0, w, h);
+  c.fillStyle = '#ffffff';
+  c.fillRect(0, 0, w, h);
+
+  const maxTime = Math.max(SHIFT_MS, state.elapsed || SHIFT_MS);
+
+  for (const pct of [0, 0.5, 0.7, 1]) {
+    const y = pad.t + plotH * (1 - pct);
+    c.strokeStyle = pct === 0.7 ? 'rgba(196, 61, 59, 0.4)' : '#e6ecf0';
+    c.setLineDash(pct === 0.7 ? [5, 4] : []);
+    c.beginPath();
+    c.moveTo(pad.l, y);
+    c.lineTo(pad.l + plotW, y);
+    c.stroke();
+    c.setLineDash([]);
+    monoLabel(c, `${Math.round(pct * 100)}%`, pad.l - 6, y + 4, pct === 0.7 ? '#c43d3b' : '#7a8a98', 10, 'right');
+  }
+
+  for (const brk of result.breakEvents ?? []) {
+    const x1 = pad.l + (brk.at / maxTime) * plotW;
+    const x2 = pad.l + ((brk.until ?? brk.at + 3800) / maxTime) * plotW;
+    c.fillStyle = 'rgba(29, 78, 104, 0.14)';
+    c.fillRect(x1, pad.t, Math.max(4, x2 - x1), plotH);
+  }
+
+  const pts = result.fatigueHistory ?? [];
+  if (pts.length > 1) {
+    c.beginPath();
+    pts.forEach((p, i) => {
+      const x = pad.l + (p.at / maxTime) * plotW;
+      const y = pad.t + plotH * (1 - p.fatigue);
+      if (i === 0) c.moveTo(x, y);
+      else c.lineTo(x, y);
+    });
+    c.strokeStyle = '#d98218';
+    c.lineWidth = 2.4;
+    c.stroke();
+
+    c.lineTo(pad.l + (pts[pts.length - 1].at / maxTime) * plotW, pad.t + plotH);
+    c.lineTo(pad.l, pad.t + plotH);
+    c.closePath();
+    const areaGrad = c.createLinearGradient(0, pad.t, 0, pad.t + plotH);
+    areaGrad.addColorStop(0, 'rgba(217, 130, 24, 0.22)');
+    areaGrad.addColorStop(1, 'rgba(217, 130, 24, 0.02)');
+    c.fillStyle = areaGrad;
+    c.fill();
+  }
+
+  for (const acc of result.accidentEvents ?? []) {
+    const x = pad.l + (acc.at / maxTime) * plotW;
+    c.strokeStyle = '#c43d3b';
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.moveTo(x, pad.t);
+    c.lineTo(x, pad.t + plotH);
+    c.stroke();
+    ellipse(c, x, pad.t + 8, 4.5, 4.5, '#c43d3b');
+  }
+
+  for (let hIdx = 0; hIdx <= HOURS; hIdx += 2) {
+    const x = pad.l + (hIdx / HOURS) * plotW;
+    monoLabel(c, `${String(6 + hIdx).padStart(2, '0')}:00`, x, h - 7, '#7a8a98', 10, 'center');
+  }
+}
+
+// ============================================================
+// FLUXO DO TURNO, ENCERRAMENTO MANUAL, PAUSA E TECLADO
+// ============================================================
+const RECORD_KEY = 'turno-na-esteira:v3:recorde';
 function readRecord() {
   try {
     return JSON.parse(localStorage.getItem(RECORD_KEY)) ?? null;
@@ -698,38 +1671,72 @@ function saveRecord(result) {
   const previous = readRecord();
   const record = {
     net: Math.max(previous?.net ?? -Infinity, result.net),
-    processed: Math.max(previous?.processed ?? 0, result.processed),
+    ordersCompleted: Math.max(previous?.ordersCompleted ?? 0, result.ordersCompleted),
   };
   try {
     localStorage.setItem(RECORD_KEY, JSON.stringify(record));
   } catch {
-    // Armazenamento indisponível: o recorde não é guardado.
+    // Sem localStorage.
   }
   return { previous, record, best: !previous || result.net > previous.net };
 }
 
 function finish() {
+  cancelAnimationFrame(frame);
   running = false;
+  paused = false;
+  byId('paused').hidden = true;
+  draggingPackPieceId = null;
   stopHum();
   canvas.tabIndex = -1;
+  canvas.style.cursor = 'default';
+
   const result = report(state);
   for (const [key, value] of Object.entries(result)) {
-    const element = byId(`r-${key}`);
-    if (!element) continue;
-    element.textContent = ['gross', 'bonus', 'deductions', 'net'].includes(key)
+    const el = byId(`r-${key}`);
+    if (!el) continue;
+    el.textContent = ['gross', 'bonus', 'deductions', 'net'].includes(key)
       ? money.format(value / 100)
-      : key === 'fatigue' ? `${percent(value)} / ${percent(result.maxFatigue)}` : String(value);
+      : key === 'fatigue'
+        ? `${percent(value)} / ${percent(result.maxFatigue)}`
+        : String(value);
   }
+
+  const stamp = byId('report-stamp');
+  if (stamp) {
+    if (result.accidents > 0) {
+      stamp.textContent = 'Acidente no turno';
+      stamp.dataset.tone = 'danger';
+    } else if (result.ordersCompleted >= result.target) {
+      stamp.textContent = 'Meta cumprida';
+      stamp.dataset.tone = 'good';
+    } else if (result.maxFatigue >= 0.7) {
+      stamp.textContent = 'Risco ergonômico';
+      stamp.dataset.tone = 'warn';
+    } else {
+      stamp.textContent = 'Turno encerrado';
+      stamp.dataset.tone = 'warn';
+    }
+  }
+
   byId('reflection').textContent = reflect(result);
+  drawFatigueChart(result);
   const { previous, best } = saveRecord(result);
   byId('record').textContent = best
-    ? (previous ? `Novo recorde de valor líquido! Anterior: ${money.format(previous.net / 100)}` : '')
-    : `Seu recorde: ${money.format(previous.net / 100)} líquidos, ${previous.processed} peças`;
+    ? (previous ? `Novo recorde líquido! Anterior: ${money.format(previous.net / 100)}` : '')
+    : `Seu recorde: ${money.format(previous.net / 100)} líquidos · ${previous.ordersCompleted} pedidos`;
   byId('actions').hidden = true;
-  byId('guidance').textContent = '';
   byId('results').hidden = false;
   updateHud();
+  byId('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
   byId('result-title').focus();
+}
+
+function endSessionNow() {
+  if (!running) return;
+  const now = paused ? gameTime(pausedAt) : gameTime(performance.now());
+  finishShift(state, now);
+  finish();
 }
 
 function tick(timestamp) {
@@ -738,14 +1745,6 @@ function tick(timestamp) {
   lastFrame = now;
   advance(state, now);
   presentEvents();
-  const distance = state.elapsed * state.speed / 1000;
-  slatDistance += distance - lastBeltDistance;
-  lastBeltDistance = distance;
-  updateGuidance();
-  if (slatDistance >= 62) {
-    slatDistance %= 62;
-    sounds.clack();
-  }
   startHum();
   if (timestamp >= feedbackUntil && feedback.textContent) feedback.textContent = '';
   updateHud();
@@ -759,27 +1758,29 @@ function start(event) {
   unlockAudio();
   paused = false;
   pauseOffset = 0;
-  pauses.length = 0;
   byId('paused').hidden = true;
-  lastFrame = wallStartedAt = performance.now();
+  lastFrame = performance.now();
   state = createShift(lastFrame);
   running = true;
-  lastBeltDistance = 0;
-  slatDistance = 0;
   feedbackUntil = 0;
   feedbackPriority = 0;
   seenEvents = 0;
   particles = [];
+  floatingTexts = [];
+  discardAnims = [];
+  exitSensorFlash = { color: null, isBad: false, until: 0 };
+  benchTween = { id: null, startedAt: 0 };
+  sealBanner = { text: '', color: '#1d7a56', until: 0 };
   strike = null;
   flash = 0;
   shake = 0;
-  guideInPerfect = false;
-  byId('guidance').textContent = '';
+  hoveredPieceId = null;
+  draggingPackPieceId = null;
   feedback.textContent = '';
   byId('briefing').hidden = true;
   byId('results').hidden = true;
   byId('actions').hidden = false;
-  byId('pause').textContent = 'Pausar jogo';
+  byId('pause').textContent = 'Pausar';
   canvas.tabIndex = 0;
   canvas.focus({ preventScroll: event.currentTarget.id === 'start' });
   updateHud();
@@ -792,7 +1793,7 @@ function setPaused(value) {
   paused = value;
   const now = performance.now();
   byId('paused').hidden = !paused;
-  byId('pause').textContent = paused ? 'Continuar jogo' : 'Pausar jogo';
+  byId('pause').textContent = paused ? 'Continuar' : 'Pausar';
   if (paused) {
     advance(state, gameTime(now));
     pausedAt = now;
@@ -810,96 +1811,12 @@ function setPaused(value) {
     byId('resume').focus();
   } else {
     pauseOffset += now - pausedAt;
-    pauses.push({ start: pausedAt, end: now });
     lastDraw = now;
     updateHud();
     canvas.focus({ preventScroll: true });
     frame = requestAnimationFrame(tick);
   }
 }
-
-function act(action, inputTime) {
-  if (!running || (paused && inputTime === undefined)) return;
-  unlockAudio();
-  const accidents = state.accidents;
-  action(state, inputTime ?? gameTime(performance.now()));
-  if (state.accidents < accidents) {
-    // A correção remove um evento já exibido antes de registrar o corte.
-    seenEvents--;
-    feedbackUntil = 0;
-    particles = [];
-    flash = 0;
-    shake = 0;
-  }
-  presentEvents();
-  updateHud();
-  updateGuidance();
-}
-
-function cutFromInput(event) {
-  if (!running) return;
-  const timestamp = event.timeStamp;
-  if (!Number.isFinite(timestamp) || timestamp < wallStartedAt || timestamp > performance.now()) return;
-  if (paused && timestamp >= pausedAt) return;
-
-  let inputTime = timestamp;
-  for (const { start, end } of pauses) {
-    if (timestamp < start) break;
-    if (timestamp < end) return;
-    inputTime -= end - start;
-  }
-  if (!paused && event.currentTarget === canvas) canvas.focus({ preventScroll: true });
-  act(cutPiece, inputTime);
-}
-
-canvas.addEventListener('click', cutFromInput);
-cutButton.addEventListener('click', cutFromInput);
-cutButton.addEventListener('keydown', (event) => {
-  if (event.repeat && (event.key === 'Enter' || event.code === 'Space')) event.preventDefault();
-});
-
-canvas.addEventListener('contextmenu', (event) => {
-  if (!running) return;
-  event.preventDefault();
-  act(togglePiece);
-});
-
-const guidance = byId('guidance');
-const guideToggle = byId('guide-toggle');
-function updateGuidance() {
-  if (!guideEnabled || !running || paused) return;
-  const piece = state.bench;
-  const timing = piece?.cut === null ? piece.timing : null;
-  const perfect = timing && state.elapsed >= timing.perfectFrom && state.elapsed <= timing.perfectUntil;
-  if (perfect && !guideInPerfect) tone([1180], .08);
-  guideInPerfect = Boolean(perfect);
-  const message = state.breakUntil !== null ? 'Em pausa NR-36.'
-    : state.elapsed < state.injuredUntil ? 'Aguarde o curativo.'
-    : !piece ? 'Pressione E quando houver uma peça ao alcance.'
-    : !timing ? 'Pressione E para devolver a peça.'
-    : perfect ? 'Corte agora.'
-    : state.elapsed < timing.goodFrom ? 'Aguarde o anel.'
-    : 'Janela de bom corte.';
-  updateText(guidance, message);
-}
-
-guideToggle.addEventListener('click', () => {
-  guideEnabled = !guideEnabled;
-  guideToggle.setAttribute('aria-pressed', String(guideEnabled));
-  if (guideEnabled) {
-    canvas.focus();
-    updateGuidance();
-  } else {
-    guideInPerfect = false;
-    guidance.textContent = '';
-  }
-});
-
-canvas.addEventListener('keydown', (event) => {
-  if (!running || event.code !== 'Space' || event.ctrlKey || event.metaKey || event.altKey) return;
-  event.preventDefault();
-  if (!event.repeat) cutFromInput(event);
-});
 
 document.addEventListener('keydown', (event) => {
   if (!running || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -908,21 +1825,69 @@ document.addEventListener('keydown', (event) => {
     return;
   }
   if (event.repeat || paused) return;
-  if (event.code === 'KeyE') {
+  const now = gameTime(performance.now());
+  if (event.code === 'KeyP') {
     event.preventDefault();
-    act(togglePiece);
-  } else if (event.code === 'KeyP') {
+    unlockAudio();
+    takeBreak(state, now);
+    presentEvents();
+    updateHud();
+  } else if (event.code === 'KeyE' && state.phase === PHASES.CUTTING) {
     event.preventDefault();
-    act(takeBreak);
+    unlockAudio();
+    toggleCutPiece(state, now);
+    presentEvents();
+    updateHud();
+  } else if (event.code === 'Space' && state.phase === PHASES.CUTTING) {
+    event.preventDefault();
+    unlockAudio();
+    cutBenchPiece(state, now);
+    presentEvents();
+    updateHud();
+  } else if (event.key === 'Enter' && state.phase === PHASES.PACKAGING) {
+    event.preventDefault();
+    unlockAudio();
+    sealPackage(state, now);
+    presentEvents();
+    updateHud();
   }
 });
 
-// Os botões de ação não roubam o foco do canvas quando clicados com o mouse.
-for (const button of [grabButton, breakButton]) {
-  button.addEventListener('pointerdown', (event) => event.preventDefault());
+for (const btn of [grabButton, cutButton, breakButton, sealButton]) {
+  btn.addEventListener('pointerdown', (e) => e.preventDefault());
 }
-grabButton.addEventListener('click', () => act(togglePiece));
-breakButton.addEventListener('click', () => act(takeBreak));
+grabButton.addEventListener('click', () => {
+  if (!running || paused) return;
+  unlockAudio();
+  toggleCutPiece(state, gameTime(performance.now()));
+  presentEvents();
+  updateHud();
+});
+cutButton.addEventListener('click', () => {
+  if (!running || paused) return;
+  unlockAudio();
+  cutBenchPiece(state, gameTime(performance.now()));
+  presentEvents();
+  updateHud();
+});
+breakButton.addEventListener('click', () => {
+  if (!running || paused) return;
+  unlockAudio();
+  takeBreak(state, gameTime(performance.now()));
+  presentEvents();
+  updateHud();
+});
+sealButton.addEventListener('click', () => {
+  if (!running || paused) return;
+  unlockAudio();
+  sealPackage(state, gameTime(performance.now()));
+  presentEvents();
+  updateHud();
+});
+
+for (const id of ['end-shift', 'finish-btn', 'end-from-pause']) {
+  byId(id)?.addEventListener('click', endSessionNow);
+}
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) setPaused(true);
@@ -930,11 +1895,13 @@ document.addEventListener('visibilitychange', () => {
 audioButton.addEventListener('click', () => {
   const enabled = audioButton.getAttribute('aria-pressed') !== 'true';
   audioButton.setAttribute('aria-pressed', String(enabled));
+  audioButton.textContent = enabled ? 'Som ligado' : 'Som desligado';
   if (enabled) unlockAudio();
   else stopHum();
 });
 byId('pause').addEventListener('click', () => setPaused(!paused));
 byId('resume').addEventListener('click', () => setPaused(false));
 for (const id of ['start', 'restart', 'replay']) byId(id).addEventListener('click', start);
+
 updateHud();
 draw(performance.now());
