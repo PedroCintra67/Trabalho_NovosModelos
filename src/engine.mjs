@@ -6,10 +6,11 @@
 
 export const WIDTH = 1000;
 export const HEIGHT = 520;
-export const SHIFT_MS = 120000;
+export const SHIFT_MS = 240000;
 export const HOURS = 8;
 export const HOUR_MS = SHIFT_MS / HOURS;
-export const TARGET_ORDERS = 4;
+export const TARGET_ORDERS = 3;
+export const INSPECTION_BATCH_TARGET = 18;
 
 export const BELT_Y = 262;
 export const RETURN_X = 640;
@@ -35,9 +36,10 @@ export const ORDERS = [
     meatName: 'Frango Inteiro',
     approvedNeeded: 9,
     requiredPackage: 'bandeja',
-    minWeight: 750,
-    maxWeight: 950,
-    pieceWeights: [215, 245, 265, 295, 325],
+    minWeight: 880,
+    maxWeight: 890,
+    // Múltiplos de 10 · exatamente 1 combinação em [880, 890]: 240 + 290 + 350 = 880g (vizinhas: 870g e 900g)
+    pieceWeights: [240, 260, 290, 320, 350],
     pieceLabel: 'Corte de frango',
     cutAngle: 0.14,
   },
@@ -48,9 +50,10 @@ export const ORDERS = [
     meatName: 'Peito de Frango',
     approvedNeeded: 9,
     requiredPackage: 'vacuo',
-    minWeight: 600,
-    maxWeight: 780,
-    pieceWeights: [185, 205, 225, 250, 275],
+    minWeight: 730,
+    maxWeight: 740,
+    // Múltiplos de 10 · exatamente 1 combinação em [730, 740]: 190 + 240 + 300 = 730g (vizinhas: 720g e 750g)
+    pieceWeights: [190, 210, 240, 270, 300],
     pieceLabel: 'Filé de peito',
     cutAngle: -0.18,
   },
@@ -61,9 +64,10 @@ export const ORDERS = [
     meatName: 'Peça para Assar',
     approvedNeeded: 9,
     requiredPackage: 'caixa',
-    minWeight: 900,
-    maxWeight: 1150,
-    pieceWeights: [265, 295, 325, 355, 385],
+    minWeight: 1000,
+    maxWeight: 1010,
+    // Múltiplos de 10 · exatamente 1 combinação em [1000, 1010]: 280 + 330 + 390 = 1000g (vizinhas: 990g e 1020g)
+    pieceWeights: [280, 300, 330, 360, 390],
     pieceLabel: 'Posta p/ assar',
     cutAngle: -0.07,
   },
@@ -86,33 +90,33 @@ export const TUNING = {
   cuttingSpawnIntervalMs: 1550,
   minCuttingSpawnMs: 1180,
   cuttingSpawnStepPerHourMs: 55,
-  cutMs: 1620,
-  minCutMs: 880,
-  fatigueCutMs: 740,
-  injuryCutMs: 180,
-  goodLeadMs: 520,
-  perfectLeadMs: 255,
-  perfectMs: 180,
-  minPerfectMs: 65,
-  fatiguePerfectMs: 105,
-  injuryPerfectMs: 35,
+  cutMs: 1640,
+  minCutMs: 840,
+  fatigueCutMs: 760,
+  injuryCutMs: 160,
+  goodLeadMs: 500,
+  perfectLeadMs: 245,
+  perfectMs: 185,
+  minPerfectMs: 70,
+  fatiguePerfectMs: 95,
+  injuryPerfectMs: 30,
   perfectCutPoints: 100,
   goodCutPoints: 60,
-  fatiguePerCut: 0.068,
-  fatiguePerContaminated: 0.075,
-  fatiguePerAccident: 0.18,
-  injuryMs: 1600,
+  fatiguePerCut: 0.055,
+  fatiguePerContaminated: 0.065,
+  fatiguePerAccident: 0.16,
+  injuryMs: 1550,
   // Fase 3: Embalagem e pesagem
   orderDeliveredPoints: 160,
   fatiguePerPackMove: 0.015,
   packageErrorFatigue: 0.045,
   scaleMaxOscillation: 82,
-  // Fadiga contínua crescente e Pausa NR-36 essencial
-  fatiguePerSecond: 0.0065,
-  fatigueHourRamp: 0.0005,
-  breakMs: 3800,
-  breakRecovery: 0.36,
-  breakCooldown: 9000,
+  // Fadiga contínua crescente (só na Inspeção e no Corte) e Pausa NR-36
+  fatiguePerSecond: 0.0042,
+  fatigueHourRamp: 0.0004,
+  breakMs: 4200,
+  breakRecovery: 0.38,
+  breakCooldown: 10000,
 };
 
 export const PAY = {
@@ -216,11 +220,13 @@ function spawnInspectionPiece(state, shift, x, elapsed, forceDefective = null) {
   const defectKind = defective
     ? (shift.nextPieceId % 2 === 0 ? 'mancha' : 'hematoma')
     : null;
+  const meatTypes = ['frango', 'assar', 'peito'];
+  const meatType = meatTypes[shift.nextPieceId % meatTypes.length];
   const yOffset = Math.round((nextRandom(shift) - 0.5) * 34);
   const dist = (elapsed - shift.phaseStartedAt) * state.speed / 1000;
   state.inspection.pieces.push({
     id: shift.nextPieceId++,
-    meatType: state.order.meatType,
+    meatType,
     defective,
     defectKind,
     x,
@@ -230,11 +236,21 @@ function spawnInspectionPiece(state, shift, x, elapsed, forceDefective = null) {
 }
 
 function startInspectionPhase(state, shift, elapsed) {
-  pickOrder(state, shift);
   const hour = hourAt(elapsed);
   const spawnMs = Math.max(TUNING.minSpawnIntervalMs, TUNING.spawnIntervalMs - hour * TUNING.spawnStepPerHourMs);
   state.phase = PHASES.INSPECTION;
   state.speed = TUNING.inspectionBeltSpeed + hour * TUNING.inspectionSpeedPerHour;
+  state.order = {
+    number: 1,
+    id: 'lote-inspecao',
+    name: 'Inspeção do Lote',
+    meatType: 'frango',
+    meatName: 'Frango',
+    approvedNeeded: INSPECTION_BATCH_TARGET,
+    requiredPackage: 'bandeja',
+    minWeight: 750,
+    maxWeight: 950,
+  };
   shift.phaseStartedAt = elapsed;
   shift.phaseSpawnMs = spawnMs;
   shift.nextSpawn = elapsed + spawnMs;
@@ -242,7 +258,8 @@ function startInspectionPhase(state, shift, elapsed) {
   shift.consecutiveHealthy = 0;
   state.inspection = {
     approved: 0,
-    needed: state.order.approvedNeeded,
+    needed: INSPECTION_BATCH_TARGET,
+    approvedTypes: [],
     missedInfected: [],
     pieces: [],
   };
@@ -277,13 +294,18 @@ function spawnCuttingPieceFromQueue(state, shift, x, elapsed) {
 
 function startCuttingPhase(state, shift, elapsed) {
   const missedInfected = state.inspection ? state.inspection.missedInfected : [];
-  const healthyCount = state.order.approvedNeeded;
-  // Constrói o lote do corte com todas as peças saudáveis aprovadas + os N pedaços infectados que passaram!
+  const approvedTypes = state.inspection?.approvedTypes ?? [];
+  const healthyCount = approvedTypes.length || INSPECTION_BATCH_TARGET;
+  // Constrói o lote único de corte com todos os saudáveis aprovados + os N infectados que passaram!
   const queue = [];
+  const fallbackTypes = ['frango', 'assar', 'peito'];
   for (let i = 0; i < healthyCount; i++) {
-    queue.push({ meatType: state.order.meatType, defective: false, defectKind: null });
+    queue.push({
+      meatType: approvedTypes[i] ?? fallbackTypes[i % fallbackTypes.length],
+      defective: false,
+      defectKind: null,
+    });
   }
-  // Intercala as N peças infectadas entre as saudáveis na esteira de corte.
   for (let i = 0; i < missedInfected.length; i++) {
     const inf = missedInfected[i];
     const insertAt = Math.min(queue.length, 1 + i * 2);
@@ -298,13 +320,24 @@ function startCuttingPhase(state, shift, elapsed) {
   const spawnMs = Math.max(TUNING.minCuttingSpawnMs, TUNING.cuttingSpawnIntervalMs - hour * TUNING.cuttingSpawnStepPerHourMs);
   state.phase = PHASES.CUTTING;
   state.speed = TUNING.cuttingBeltSpeed + hour * TUNING.cuttingSpeedPerHour;
+  state.order = {
+    number: 1,
+    id: 'lote-corte',
+    name: 'Corte do Lote',
+    meatType: 'frango',
+    meatName: 'Frango',
+    approvedNeeded: healthyCount,
+    requiredPackage: 'bandeja',
+    minWeight: 750,
+    maxWeight: 950,
+  };
   shift.phaseStartedAt = elapsed;
   shift.phaseSpawnMs = spawnMs;
   shift.nextSpawn = elapsed + spawnMs;
   state.inspection = null;
   state.packaging = null;
   state.cutting = {
-    meatType: state.order.meatType,
+    meatType: 'frango',
     totalBatch: queue.length,
     healthyTotal: healthyCount,
     infectedInBatch: missedInfected.length,
@@ -313,7 +346,6 @@ function startCuttingPhase(state, shift, elapsed) {
     pieces: [],
     bench: null,
   };
-  // Posiciona 4 frangos iniciais já visíveis na esteira de corte.
   spawnCuttingPieceFromQueue(state, shift, 560, elapsed);
   if (state.cutting.queue.length > 0) spawnCuttingPieceFromQueue(state, shift, 380, elapsed);
   if (state.cutting.queue.length > 0) spawnCuttingPieceFromQueue(state, shift, 200, elapsed);
@@ -325,24 +357,38 @@ function startCuttingPhase(state, shift, elapsed) {
   });
 }
 
-function startPackagingPhase(state, shift, elapsed) {
-  const orderDef = ORDERS.find(o => o.id === state.order.id) ?? ORDERS[0];
-  state.phase = PHASES.PACKAGING;
-  shift.phaseStartedAt = elapsed;
-  state.inspection = null;
-  state.cutting = null;
-  const trayPieces = orderDef.pieceWeights.map((baseWeight, idx) => {
-    const jitter = Math.round((nextRandom(shift) - 0.5) * 20);
-    return {
-      id: `cut-${state.orderNumber}-${idx + 1}`,
-      label: `${orderDef.pieceLabel} ${idx + 1}`,
-      weight: baseWeight + jitter,
-      onScale: false,
-      shapeIndex: idx,
-      traySlot: idx,
-    };
-  });
+function loadPackagingOrder(state, shift, elapsed, orderIdx) {
+  const orderDef = ORDERS[(shift.orderOffset + orderIdx) % ORDERS.length];
+  state.orderNumber = orderIdx + 1;
+  state.order = {
+    number: orderIdx + 1,
+    id: orderDef.id,
+    name: orderDef.name,
+    meatType: orderDef.meatType,
+    meatName: orderDef.meatName,
+    approvedNeeded: orderDef.approvedNeeded,
+    requiredPackage: orderDef.requiredPackage,
+    minWeight: orderDef.minWeight,
+    maxWeight: orderDef.maxWeight,
+    cutAngle: orderDef.cutAngle,
+  };
+  // Embaralha deterministicamente os pesos exatos na bandeja preservando solução única
+  const weights = orderDef.pieceWeights.slice();
+  for (let i = weights.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRandom(shift) * (i + 1));
+    [weights[i], weights[j]] = [weights[j], weights[i]];
+  }
+  const trayPieces = weights.map((weight, idx) => ({
+    id: `cut-${state.orderNumber}-${idx + 1}`,
+    label: `${orderDef.pieceLabel} ${idx + 1}`,
+    weight,
+    onScale: false,
+    shapeIndex: idx,
+    traySlot: idx,
+  }));
   state.packaging = {
+    orderIndex: orderIdx,
+    totalOrders: TARGET_ORDERS,
     meatType: orderDef.meatType,
     requiredPackage: orderDef.requiredPackage,
     selectedPackage: null,
@@ -350,6 +396,14 @@ function startPackagingPhase(state, shift, elapsed) {
     maxWeight: orderDef.maxWeight,
     trayPieces,
   };
+}
+
+function startPackagingPhase(state, shift, elapsed) {
+  state.phase = PHASES.PACKAGING;
+  shift.phaseStartedAt = elapsed;
+  state.inspection = null;
+  state.cutting = null;
+  loadPackagingOrder(state, shift, elapsed, 0);
   emit(state, 'phase-change', elapsed, { phase: PHASES.PACKAGING, order: state.order.name });
 }
 
@@ -453,7 +507,7 @@ function isCuttingBatchFinished(cutting) {
 
 function advanceTo(state, shift, elapsed) {
   if (elapsed <= state.elapsed) return;
-  for (;;) {
+  for (; ;) {
     const boundary = nextBoundary(state);
     if (boundary === null || boundary >= elapsed) break;
     advanceTo(state, shift, boundary);
@@ -463,10 +517,11 @@ function advanceTo(state, shift, elapsed) {
   const duration = elapsed - previous;
   const pending = [];
 
+  const fatigueActive = state.phase === PHASES.INSPECTION || state.phase === PHASES.CUTTING;
   const activeFatigueRate = TUNING.fatiguePerSecond + state.hour * TUNING.fatigueHourRamp;
-  const fatiguePerMs = state.breakUntil === null
-    ? activeFatigueRate / 1000
-    : -TUNING.breakRecovery / TUNING.breakMs;
+  const fatiguePerMs = state.breakUntil !== null
+    ? -TUNING.breakRecovery / TUNING.breakMs
+    : fatigueActive ? activeFatigueRate / 1000 : 0;
   setFatigue(state, state.fatigue + duration * fatiguePerMs);
 
   if (state.breakUntil !== null && elapsed >= state.breakUntil) {
@@ -519,6 +574,7 @@ function advanceTo(state, shift, elapsed) {
         pending.push({ kind: 'inspect-missed-defect', at: exitAt, id: piece.id });
       } else {
         state.inspection.approved++;
+        state.inspection.approvedTypes.push(piece.meatType);
         pending.push({
           kind: 'inspect-approved',
           at: exitAt,
@@ -711,9 +767,9 @@ export function cutBenchPiece(state, now) {
   const piece = state.cutting.bench;
   const reason = state.breakUntil !== null ? 'break'
     : state.elapsed < state.injuredUntil ? 'injured'
-    : !piece ? 'no-piece'
-    : piece.cut !== null ? 'resolved'
-    : null;
+      : !piece ? 'no-piece'
+        : piece.cut !== null ? 'resolved'
+          : null;
   if (reason) {
     emit(state, 'blocked', state.elapsed, { reason });
     return reason;
@@ -822,7 +878,6 @@ export function setPieceOnScale(state, pieceId, onScale, now) {
   const piece = state.packaging.trayPieces.find(p => p.id === pieceId);
   if (!piece || piece.onScale === Boolean(onScale)) return null;
   piece.onScale = Boolean(onScale);
-  setFatigue(state, state.fatigue + TUNING.fatiguePerPackMove);
   emit(state, piece.onScale ? 'scale-add' : 'scale-remove', state.elapsed, { pieceId, weight: piece.weight });
   return piece.onScale ? 'on-scale' : 'on-tray';
 }
@@ -834,12 +889,9 @@ export function getScaleWeight(state) {
   const actualWeight = state.packaging.trayPieces
     .filter(p => p.onScale)
     .reduce((sum, p) => sum + p.weight, 0);
-  const maxOsc = state.fatigue * TUNING.scaleMaxOscillation + Math.min(state.accidents, 2) * 18;
-  const rawOsc = actualWeight > 0
-    ? Math.sin(state.elapsed / 190) * 0.65 * maxOsc + Math.sin(state.elapsed / 83) * 0.35 * maxOsc
-    : 0;
-  const oscillation = Math.round(rawOsc) || 0;
-  const displayedWeight = Math.max(0, actualWeight + oscillation);
+  // Fadiga acontece apenas nas etapas de Inspeção e Corte; balança na Embalagem fica estável.
+  const oscillation = 0;
+  const displayedWeight = actualWeight;
   const inRange = actualWeight >= state.packaging.minWeight && actualWeight <= state.packaging.maxWeight;
   return { actualWeight, displayedWeight, oscillation, inRange };
 }
@@ -869,7 +921,6 @@ export function sealPackage(state, now) {
     state.badReturns++;
     state.packagingErrors++;
     state.streak = 0;
-    setFatigue(state, state.fatigue + TUNING.packageErrorFatigue);
     emit(state, 'package-wrong', state.elapsed, {
       selected: pack.selectedPackage,
       required: pack.requiredPackage,
@@ -879,7 +930,6 @@ export function sealPackage(state, now) {
     state.badReturns++;
     state.packagingErrors++;
     state.streak = 0;
-    setFatigue(state, state.fatigue + TUNING.packageErrorFatigue);
     emit(state, 'package-weight-error', state.elapsed, {
       actualWeight,
       minWeight: pack.minWeight,
@@ -902,8 +952,18 @@ export function sealPackage(state, now) {
   }
 
   const shift = privateShift.get(state);
-  startInspectionPhase(state, shift, state.elapsed);
-  emit(state, 'phase-change', state.elapsed, { phase: PHASES.INSPECTION, order: state.order.name });
+  const nextOrderIdx = pack.orderIndex + 1;
+  if (nextOrderIdx < pack.totalOrders) {
+    loadPackagingOrder(state, shift, state.elapsed, nextOrderIdx);
+  } else {
+    // Todas as etapas (Inspeção -> Corte -> Embalagem) concluídas: encerra o turno e abre o relatório!
+    state.finished = true;
+    const lastSample = state.fatigueHistory[state.fatigueHistory.length - 1];
+    if (!lastSample || lastSample.at < state.elapsed) {
+      state.fatigueHistory.push({ at: state.elapsed, fatigue: state.fatigue });
+    }
+    emit(state, 'shift-end', state.elapsed, { completedAllStages: true });
+  }
   return outcome;
 }
 

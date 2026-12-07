@@ -5,7 +5,7 @@ import {
   inspectClick, grabbable, grabCutPiece, cutBenchPiece, releaseCutPiece, toggleCutPiece,
   getFatigueTremor, selectPackaging, setPieceOnScale, getScaleWeight, sealPackage,
   report, reflect,
-} from './engine.mjs';
+} from './engine.mjs?v=10';
 
 const byId = (id) => document.getElementById(id);
 const canvas = byId('line');
@@ -184,70 +184,84 @@ const chickenDefect = gradient(ctx, -20, -34, 20, 34, '#d9d3ad', '#b2ac80', '#84
 const chickenStroke = '#9f6b5a';
 const defectStroke = '#676444';
 
+const origMeat = {
+  peito: new Path2D('M-64 13 C-75 0 -54 -24 -32 -34 C-11 -47 9 -45 30 -32 C53 -31 72 -6 65 11 C56 29 8 34 -35 31 C-50 32 -63 25 -64 13Z'),
+  asa: new Path2D('M-68 15 C-63 5 -47 5 -35 -4 L-3 -31 C17 -46 41 -41 45 -26 C45 -13 28 -8 31 -3 C34 2 54 -8 65 -3 C81 8 68 22 53 24 L1 19 C-12 18 -28 26 -45 26 C-56 34 -75 28 -68 15Z'),
+  coxa: new Path2D('M-66 16 C-77 7 -60 -2 -53 -1 C-35 -4 -33 -11 -26 -23 C-17 -43 15 -47 40 -32 C63 -23 73 -2 61 17 C50 34 26 37 6 29 C-10 22 -32 15 -49 24 C-58 29 -70 25 -66 16Z'),
+};
+const origShade = gradient(ctx, 0, -26, 0, 20, 'rgba(255,255,255,0.42)', 'rgba(255,255,255,0)');
+
+function drawBoneEnd(x, y, dir = 1, scale = 1) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(dir * scale, scale);
+  // Haste do osso em marfim
+  roundRect(ctx, -4, -5.5, 24, 11, 5, '#faf6ee', '#bfb5a4', 1.5);
+  // Dois côndilos (pontinha clássica de osso de frango)
+  ctx.fillStyle = '#faf6ee';
+  ctx.strokeStyle = '#bfb5a4';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(21, -4, 5.2, 0, Math.PI * 2);
+  ctx.arc(21, 4, 5.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Tapa a costura interna dos côndilos
+  ellipse(ctx, 18, 0, 5, 5, '#faf6ee');
+  ctx.restore();
+}
+
+function drawChickenSurfaceDetail(path, defective, defectKind) {
+  ctx.save();
+  ctx.clip(path);
+  shape(ctx, 'M-75 14 Q-32 -47 31 -43 Q54 -29 72 1 Q30 -21 9 -11 Q-9 -8 -19 5 Q-46 11 -75 14Z', origShade);
+  shape(ctx, 'M-45 21 Q-19 3 7 16 T55 13 M-34 -13 Q-14 -30 9 -29 M-19 22 Q8 24 25 28', null, 'rgba(112, 62, 78, 0.28)', 1.5);
+  for (let i = 0; i < 28; i++) {
+    ellipse(ctx, ((i * 31) % 120) - 60, ((i * 17) % 64) - 32, 1.1, 0.8, i % 2 ? 'rgba(252,226,210,0.55)' : 'rgba(110,67,68,0.22)');
+  }
+  if (defective) drawDefectPatches(defectKind);
+  ctx.restore();
+}
+
 function drawChickenBody(type, defective = false, defectKind = null) {
   const fill = defective
     ? chickenDefect
     : type === 'peito' ? chickenBreast : type === 'assar' ? chickenRoast : chickenSkin;
-  const stroke = defective ? defectStroke : chickenStroke;
+  const stroke = defective ? defectStroke : '#7a4b4f';
 
   if (type === 'peito') {
-    // Filé de peito borboleta (2 lóbulos claros)
-    const p = new Path2D('M-56 4 C-60 -20 -34 -34 -6 -24 C2 -20 6 -20 14 -26 C40 -36 62 -18 58 6 C54 26 22 30 0 22 C-24 30 -52 24 -56 4Z');
-    shape(ctx, p, fill, stroke, 2);
-    ctx.save();
-    ctx.clip(p);
-    shape(ctx, 'M-48 -2 Q-20 -26 4 -12 Q28 -26 50 -2', null, 'rgba(255,255,255,0.55)', 3);
-    shape(ctx, 'M0 -18 Q-2 2 0 22', null, 'rgba(155, 92, 82, 0.35)', 2);
-    if (defective) drawDefectPatches(defectKind);
-    ctx.restore();
+    // Peito clássico original com ossinho/cartilagem na ponta
+    drawBoneEnd(50, 8, 1, 0.82);
+    shape(ctx, origMeat.peito, fill, stroke, 2);
+    drawChickenSurfaceDetail(origMeat.peito, defective, defectKind);
     return;
   }
 
   if (type === 'assar') {
-    // Coxa & sobrecoxa com pontinha de osso branco
-    // Osso da coxa à direita
-    roundRect(ctx, 42, -5, 24, 11, 5, '#faf7f2', '#c8beb2', 1.5);
-    ellipse(ctx, 66, -3, 5, 5, '#faf7f2');
-    ellipse(ctx, 66, 4, 5, 5, '#faf7f2');
-    // Carne da coxa/sobrecoxa
-    const p = new Path2D('M-58 6 C-62 -20 -36 -34 -6 -30 C16 -26 32 -16 48 -8 C52 2 52 10 46 14 C28 22 10 30 -16 30 C-44 30 -56 22 -58 6Z');
-    shape(ctx, p, fill, stroke, 2);
-    ctx.save();
-    ctx.clip(p);
-    shape(ctx, 'M-44 -14 Q-12 -26 24 -12', null, 'rgba(255,255,255,0.5)', 3);
-    shape(ctx, 'M-34 8 Q-8 2 18 10', null, 'rgba(255,244,232,0.55)', 2.2);
-    if (defective) drawDefectPatches(defectKind);
-    ctx.restore();
+    // Coxa clássica original com osso aparente destacado na ponta esquerda
+    drawBoneEnd(-50, 14, -1, 1.05);
+    shape(ctx, origMeat.coxa, fill, stroke, 2);
+    drawChickenSurfaceDetail(origMeat.coxa, defective, defectKind);
     return;
   }
 
-  // Frango inteiro (desossa): corpo gordinho + 2 asas dobradas + 2 coxas com ossinhos
-  // Pontinhas dos ossos das coxas à direita
-  roundRect(ctx, 44, -18, 22, 9, 4, '#faf7f2', '#c8beb2', 1.4);
-  roundRect(ctx, 44, 10, 22, 9, 4, '#faf7f2', '#c8beb2', 1.4);
+  // Frango inteiro (desossa): corpo detalhado + 2 coxas com ossos clássicos destacados + asas dobradas
+  drawBoneEnd(42, -16, 1, 0.88);
+  drawBoneEnd(42, 16, 1, 0.88);
 
-  // Corpo principal do frango
   const body = new Path2D('M-58 2 C-62 -22 -36 -36 0 -32 C30 -30 50 -16 50 2 C50 20 30 34 0 34 C-36 36 -56 24 -58 2Z');
   shape(ctx, body, fill, stroke, 2);
+  drawChickenSurfaceDetail(body, defective, defectKind);
 
-  // Coxa superior e inferior dobradas
   const drumTop = new Path2D('M4 -24 C22 -34 46 -28 52 -14 C44 -4 20 -4 6 -12 Z');
   const drumBot = new Path2D('M4 24 C22 34 46 28 52 14 C44 4 20 4 6 12 Z');
   shape(ctx, drumTop, fill, stroke, 1.6);
   shape(ctx, drumBot, fill, stroke, 1.6);
 
-  // Asinhas dobradas na esquerda
   const wingTop = new Path2D('M-46 -12 C-38 -28 -16 -30 -8 -18 C-18 -12 -34 -8 -46 -12Z');
   const wingBot = new Path2D('M-46 14 C-38 30 -16 32 -8 20 C-18 14 -34 10 -46 14Z');
   shape(ctx, wingTop, fill, stroke, 1.5);
   shape(ctx, wingBot, fill, stroke, 1.5);
-
-  ctx.save();
-  ctx.clip(body);
-  // Brilho suave no peito do frango
-  ellipse(ctx, -12, -8, 28, 12, 'rgba(255, 255, 255, 0.36)', -0.1);
-  if (defective) drawDefectPatches(defectKind);
-  ctx.restore();
 }
 
 function drawDefectPatches(defectKind) {
@@ -308,54 +322,29 @@ function drawCuttingBoard() {
   roundRect(ctx, BENCH.x - 32, by + 2, 64, 7, 3.5, '#dce5ec');
 }
 
+// Sprites vetoriais de alta definição para as mãos, braços e faca
+const handAssets = Object.fromEntries(['left-hand', 'right-knife'].map(name => {
+  const image = new Image();
+  image.addEventListener('load', () => {
+    if (!running || paused) draw(performance.now());
+  });
+  image.src = new URL(`../assets/bench/${name}.svg`, import.meta.url);
+  return [name, image];
+}));
+
 function drawSupportHand() {
+  const img = handAssets['left-hand'];
   ctx.save();
-  ctx.translate(BENCH.x - 210, BENCH.y + 42);
-
-  // Manga do avental sanitário branco entrando pelo canto inferior esquerdo
-  const sleeve = new Path2D('M-150 96 L-28 24 L4 70 L-115 130 Z');
-  shape(ctx, sleeve, '#f5f8fa', '#b7c5d0', 2);
-  // Punho elástico azul-claro
-  shape(ctx, 'M-34 26 L4 70 L18 60 L-20 16 Z', '#dce9f2', '#9fb6c7', 1.5);
-
-  // Luva nitrílica azul sanitária em posição natural de apoio (dedos curvados segurando a borda)
-  const gloveFill = gradient(ctx, -20, -45, 50, 45, '#5ba4cf', '#3d83ad', '#2b678c');
-  const palm = new Path2D('M-18 18 C-14 -10 8 -28 34 -24 C56 -20 66 2 52 24 C38 44 10 54 -6 46 Z');
-  shape(ctx, palm, gloveFill, '#225270', 1.8);
-
-  // Dedos curvados naturalmente apoiados na tábua (sem parecer mão aberta chapada)
-  const fingers = [
-    { x: 34, y: -22, rx: 14, ry: 7, rot: -0.25 },
-    { x: 48, y: -10, rx: 16, ry: 7.5, rot: -0.05 },
-    { x: 50, y: 4, rx: 15, ry: 7, rot: 0.12 },
-    { x: 44, y: 17, rx: 13, ry: 6.5, rot: 0.25 },
-  ];
-  for (const f of fingers) {
-    ctx.save();
-    ctx.translate(f.x, f.y);
-    ctx.rotate(f.rot);
-    roundRect(ctx, -f.rx, -f.ry, f.rx * 2, f.ry * 2, f.ry, gloveFill, '#225270', 1.5);
-    // Brilho suave na dobra do dedo
-    ellipse(ctx, -2, -2, f.rx * 0.45, f.ry * 0.35, 'rgba(255,255,255,0.22)');
-    ctx.restore();
+  if (img.naturalWidth) {
+    ctx.drawImage(img, BENCH.x - 392, BENCH.y - 44, 290, 225);
   }
-  // Polegar
-  ctx.save();
-  ctx.translate(18, -28);
-  ctx.rotate(-0.65);
-  roundRect(ctx, -14, -7, 28, 14, 7, gloveFill, '#225270', 1.5);
-  ctx.restore();
-
-  // Curativo branco limpo se houve acidente no turno
+  // Curativo branco limpo no dedo indicador se houve acidente no turno
   if (state.accidents > 0) {
-    ctx.save();
-    ctx.translate(46, -10);
-    ctx.rotate(-0.08);
-    roundRect(ctx, -9, -8, 18, 16, 3, '#fff9f5', '#c8bdb4', 1.4);
-    shape(ctx, 'M-4 0 H4 M0 -4 V4', null, '#c43d3b', 1.8);
-    ctx.restore();
+    ctx.translate(BENCH.x - 165, BENCH.y + 34);
+    ctx.rotate(-0.18);
+    roundRect(ctx, -9, -7, 18, 14, 3, '#fff9f5', '#c8bdb4', 1.3);
+    shape(ctx, 'M-3.5 0 H3.5 M0 -3.5 V3.5', null, '#c43b39', 1.6);
   }
-
   ctx.restore();
 }
 
@@ -367,53 +356,19 @@ function drawKnifeAndHand(strikeAge) {
   const bench = state.cutting?.bench;
   const angle = bench ? (cutAngles[bench.meatType] ?? 0) : 0;
   const tremorLevel = state.fatigue + Math.min(state.accidents, 2) * 0.18;
-  const tremor = reducedMotion.matches ? 0 : Math.sin(state.elapsed / 32) * tremorLevel * 0.05;
+  const tremor = reducedMotion.matches ? 0 : Math.sin(state.elapsed / 32) * tremorLevel * 0.045;
 
   const baseX = BENCH.x + 178 * (1 - reach);
-  const baseY = BENCH.y + 38 * (1 - reach);
+  const baseY = BENCH.y + 34 * (1 - reach);
+  const img = handAssets['right-knife'];
 
   ctx.save();
   ctx.translate(baseX, baseY);
-  ctx.rotate(angle * reach + (-0.34 + tremor) * (1 - reach));
-
-  // Sombra da faca
-  ellipse(ctx, -10, 14, 92, 9, 'rgba(20, 36, 48, 0.14)');
-
-  // Lâmina de aço inox de desossa (afilada e limpa)
-  const blade = new Path2D('M-118 -2 Q-92 -18 -22 -20 L38 -18 L38 4 L-94 5 Q-114 4 -118 -2 Z');
-  const steel = gradient(ctx, -40, -20, -40, 6, '#f4f8fa', '#c5d3dc', '#eef4f7');
-  shape(ctx, blade, steel, '#6e8391', 1.6);
-  // Fio polido
-  shape(ctx, 'M-112 2 L36 2', null, '#ffffff', 1.6);
-
-  // Cabo ergonômico branco sanitário (padrão frigorífico)
-  const handle = new Path2D('M36 -19 C48 -22 68 -20 112 -16 C122 -14 126 -4 122 6 C116 12 68 10 38 8 C34 2 34 -12 36 -19 Z');
-  shape(ctx, handle, '#f7fafc', '#8fa3b0', 1.6);
-  // Protetor de dedo (bolster)
-  roundRect(ctx, 32, -20, 10, 30, 4, '#dce6ec', '#7d93a1', 1.4);
-
-  // Antebraço de avental branco saindo suavemente para a direita
-  const arm = new Path2D('M112 -14 L245 34 L228 96 L94 34 Z');
-  shape(ctx, arm, '#f5f8fa', '#b7c5d0', 2);
-  // Punho sanitário
-  shape(ctx, 'M104 -14 L126 -8 L112 40 L90 32 Z', '#dce9f2', '#9fb6c7', 1.4);
-
-  // Mão direita com luva nitrílica azul envolvendo firmemente o cabo
-  const gloveFill = gradient(ctx, 50, -34, 115, 34, '#5ba4cf', '#3d83ad', '#2b678c');
-  // Dorso da mão
-  const handBack = new Path2D('M58 -24 C84 -32 114 -18 114 6 C114 26 88 34 62 24 C48 16 48 -16 58 -24 Z');
-  shape(ctx, handBack, gloveFill, '#225270', 1.8);
-  // Dedos fechados ao redor do cabo
-  for (let i = 0; i < 4; i++) {
-    roundRect(ctx, 52 + i * 13, -18, 12, 24, 6, gloveFill, '#225270', 1.4);
+  ctx.rotate(angle * reach + (-0.24 + tremor) * (1 - reach));
+  if (img.naturalWidth) {
+    // Alinha o ponto da lâmina ao centro de corte (BENCH)
+    ctx.drawImage(img, -124, -84, 468, 234);
   }
-  // Polegar por cima do cabo
-  ctx.save();
-  ctx.translate(64, -20);
-  ctx.rotate(0.25);
-  roundRect(ctx, -14, -7, 28, 13, 6.5, '#64add6', '#225270', 1.5);
-  ctx.restore();
-
   ctx.restore();
 
   // Clarão limpo no corte perfeito
@@ -422,7 +377,7 @@ function drawKnifeAndHand(strikeAge) {
     ctx.globalAlpha = 1 - strikeAge / 120;
     ctx.translate(BENCH.x, BENCH.y);
     ctx.rotate(angle);
-    shape(ctx, 'M-96 0 L96 0', null, '#1d7a56', 4);
+    shape(ctx, 'M-96 0 L96 0', null, '#187954', 4);
     shape(ctx, 'M-96 0 L96 0', null, '#ffffff', 2);
     ctx.restore();
   }
@@ -510,13 +465,20 @@ function drawJuice(dt) {
 // ESTEIRA DE AÇO INOX CLARA + SENSOR ÓPTICO
 // ============================================================
 function drawConveyorBelt(offset, showApprovalZone = false) {
-  ctx.fillStyle = gradient(ctx, 0, 178, 25, 420, '#c6d2db', '#e2eaef', '#edf2f5', '#bcc9d3');
+  // Sombra suave projetada abaixo da esteira para dar profundidade
+  ctx.save();
+  ctx.translate(0, 10);
+  ctx.fillStyle = 'rgba(20, 34, 48, 0.11)';
+  ctx.fill(beltPath);
+  ctx.restore();
+
+  ctx.fillStyle = gradient(ctx, 0, 178, 25, 420, '#c2cfd9', '#e3ebf0', '#eef3f6', '#b7c5d0');
   ctx.fill(beltPath);
   ctx.save();
   ctx.clip(beltPath);
   for (let x = -220 + (offset % 62); x < 1100; x += 62) {
     shape(ctx, `M${x} 165 l-96 270`, null, 'rgba(65, 88, 104, 0.16)', 1.6);
-    shape(ctx, `M${x + 2} 165 l-96 270`, null, 'rgba(255, 255, 255, 0.55)', 1.2);
+    shape(ctx, `M${x + 2} 165 l-96 270`, null, 'rgba(255, 255, 255, 0.62)', 1.3);
   }
   if (showApprovalZone) {
     const sensorActive = exitSensorFlash.until > state.elapsed;
@@ -528,7 +490,7 @@ function drawConveyorBelt(offset, showApprovalZone = false) {
   ctx.restore();
 
   shape(ctx, 'M0 218 L1000 178 M0 416 L1000 326', null, '#8fa1af', 6);
-  shape(ctx, 'M0 221 L1000 181 M0 412 L1000 323', null, '#f5f8fa', 2);
+  shape(ctx, 'M0 221 L1000 181 M0 412 L1000 323', null, '#f7fafc', 2);
 
   if (showApprovalZone) {
     const active = exitSensorFlash.until > state.elapsed;
@@ -577,17 +539,8 @@ function drawInspectionPhase() {
     { id: -6, x: 840, y: BELT_Y + 4, meatType: 'frango', defective: false },
   ];
 
-  const ghost = running && state.fatigue >= 0.72 && !reducedMotion.matches;
   for (const piece of pieces) {
     const hovered = hoveredPieceId === piece.id && running && state.breakUntil === null;
-    if (ghost) {
-      ctx.save();
-      ctx.globalAlpha = 0.24;
-      ctx.translate(piece.x + 5, piece.y - 2);
-      ctx.scale(0.88, 0.88);
-      drawChicken(piece.meatType, piece.defective, piece.defectKind, false);
-      ctx.restore();
-    }
     ctx.save();
     ctx.translate(piece.x, piece.y);
     ctx.scale(0.88, 0.88);
@@ -719,17 +672,6 @@ function drawCuttingPhase() {
       band(perfectFrom, perfectUntil, piece.defective ? '#c43d3b' : '#1d7a56', true);
 
       const ring = radius(state.elapsed);
-      if (state.fatigue >= 0.72 && !reducedMotion.matches) {
-        const ghostOff = 3 + (state.fatigue - 0.72) * 14;
-        ctx.save();
-        ctx.globalAlpha = 0.32;
-        ctx.beginPath();
-        ctx.arc(BENCH.x + ghostOff, BENCH.y - ghostOff * 0.5, ring, 0, 2 * Math.PI);
-        ctx.lineWidth = 2.5;
-        ctx.strokeStyle = '#c43d3b';
-        ctx.stroke();
-        ctx.restore();
-      }
       ctx.beginPath();
       ctx.arc(BENCH.x, BENCH.y, ring, 0, 2 * Math.PI);
       ctx.lineWidth = 4;
@@ -816,17 +758,40 @@ function drawPackagingPhase() {
   const pack = state.packaging;
   if (!pack) return;
 
+  // Dica clara no topo indicando qual corte/pedido está sendo embalado
+  const orderLabel = state.order ? `Pedido ${pack.orderIndex + 1}/${pack.totalOrders}: ${state.order.name}` : 'Embalagem';
+  const reqOpt = PACKAGING_OPTIONS.find(o => o.id === pack.requiredPackage);
+  const tipText = `${orderLabel} · Dica: use ${reqOpt ? reqOpt.name : 'a embalagem compatível'}`;
+  pillTag(tipText, WIDTH / 2, 34, '#e8f1f6', '#1a4d68', 11.5, '#c8dae6');
+
   for (const card of PACK_CARD_RECTS) {
     const selected = pack.selectedPackage === card.id;
-    roundRect(
-      ctx, card.x, card.y, card.w, card.h, 10,
-      selected ? '#1d4e68' : '#ffffff',
-      selected ? '#1d4e68' : '#cdd7e0',
-      selected ? 2 : 1.4,
-    );
+    const isCorrect = card.id === pack.requiredPackage;
+    let bg = '#ffffff';
+    let border = '#cdd7e0';
+    let titleColor = '#17212b';
+    let subColor = '#5d6d7c';
+    let iconStroke = '#1d4e68';
+
+    if (selected) {
+      if (isCorrect) {
+        bg = '#187954';
+        border = '#125c40';
+        titleColor = '#ffffff';
+        subColor = '#d2f2e4';
+        iconStroke = '#ffffff';
+      } else {
+        bg = '#c43b39';
+        border = '#992b29';
+        titleColor = '#ffffff';
+        subColor = '#fbd7d6';
+        iconStroke = '#ffffff';
+      }
+    }
+
+    roundRect(ctx, card.x, card.y, card.w, card.h, 10, bg, border, selected ? 2.2 : 1.4);
     const ix = card.x + 28;
     const iy = card.y + 31;
-    const iconStroke = selected ? '#ffffff' : '#1d4e68';
     if (card.id === 'bandeja') {
       roundRect(ctx, ix - 15, iy - 9, 30, 18, 4, 'transparent', iconStroke, 1.8);
     } else if (card.id === 'vacuo') {
@@ -836,8 +801,11 @@ function drawPackagingPhase() {
       roundRect(ctx, ix - 14, iy - 11, 28, 22, 2, 'transparent', iconStroke, 1.8);
       shape(ctx, `M${ix - 14} ${iy - 1} H${ix + 14}`, null, iconStroke, 1.4);
     }
-    label(ctx, card.name, card.x + 54, card.y + 27, selected ? '#ffffff' : '#17212b', 13, 'left', '700');
-    label(ctx, card.hint, card.x + 54, card.y + 46, selected ? '#cde2ed' : '#5d6d7c', 11, 'left', '500');
+    label(ctx, card.name, card.x + 54, card.y + 27, titleColor, 13, 'left', '700');
+    const subText = selected
+      ? (isCorrect ? '✓ Embalagem correta' : '✕ Incompatível com este corte')
+      : card.hint;
+    label(ctx, subText, card.x + 54, card.y + 46, subColor, 11, 'left', selected ? '600' : '500');
   }
 
   // Bandeja de cortes
@@ -925,8 +893,8 @@ function drawPackagingPhase() {
     const dragged = pack.trayPieces.find(p => p.id === draggingPackPieceId);
     if (dragged) {
       const tremor = getFatigueTremor(state);
-      const dx = reducedMotion.matches ? 0 : tremor.dx * 0.6;
-      const dy = reducedMotion.matches ? 0 : tremor.dy * 0.6;
+      const dx = reducedMotion.matches ? 0 : tremor.dx * 0.55;
+      const dy = reducedMotion.matches ? 0 : tremor.dy * 0.55;
       drawPackCutPiece(dragged, pointerPos.x + dx, pointerPos.y + dy, true);
     }
   }
@@ -968,31 +936,19 @@ let draggingPackPieceId = null;
 const gameTime = (timestamp) => timestamp - pauseOffset;
 
 function drawFatigueEffects() {
+  // Fadiga visual intermediária (apenas na Inspeção e no Corte): atrapalha perceptivelmente sem cegar
+  if (state.phase === PHASES.PACKAGING) return;
   const f = state.fatigue;
-  if (f <= 0.05) return;
-  const pulse = reducedMotion.matches ? 0 : (0.5 + 0.5 * Math.sin(state.elapsed / 250));
-  const innerRadius = Math.max(120, 270 - f * 140 - pulse * f * 18);
-  const outerRadius = Math.max(410, 620 - f * 140);
+  if (f <= 0.12) return;
+  const level = (f - 0.12) / 0.88;
+  const pulse = reducedMotion.matches ? 0 : (0.5 + 0.5 * Math.sin(state.elapsed / 260));
+  const innerRadius = Math.max(135, 300 - level * 145 - pulse * level * 14);
+  const outerRadius = Math.max(410, 620 - level * 140);
   const vig = ctx.createRadialGradient(500, 260, innerRadius, 500, 260, outerRadius);
-  vig.addColorStop(0, 'rgba(23, 33, 43, 0)');
-  vig.addColorStop(1, `rgba(23, 33, 43, ${Math.min(0.68, f * 0.62)})`);
+  vig.addColorStop(0, `rgba(12, 18, 26, ${Math.max(0, (f - 0.65) * 0.28)})`);
+  vig.addColorStop(1, `rgba(10, 16, 24, ${Math.min(0.66, level * 0.64)})`);
   ctx.fillStyle = vig;
   ctx.fillRect(-20, -20, WIDTH + 40, HEIGHT + 40);
-
-  if (f > 0.58) {
-    const strain = (f - 0.58) / 0.42;
-    const redVig = ctx.createRadialGradient(500, 260, 175, 500, 260, 560);
-    redVig.addColorStop(0, 'rgba(196, 61, 59, 0)');
-    redVig.addColorStop(1, `rgba(196, 61, 59, ${(0.08 + pulse * 0.18) * strain})`);
-    ctx.fillStyle = redVig;
-    ctx.fillRect(-20, -20, WIDTH + 40, HEIGHT + 40);
-  }
-  if (running && state.breakUntil === null && f >= 0.65) {
-    const labelText = f >= 0.85
-      ? 'Exaustão crítica · pressione P (Pausa NR-36)'
-      : 'Fadiga alta · considere uma Pausa NR-36 (P)';
-    pillTag(labelText, WIDTH / 2, 32, f >= 0.85 ? '#c43d3b' : '#b86b11', '#ffffff', 11);
-  }
 }
 
 function drawOverlays() {
@@ -1016,8 +972,9 @@ function draw(now) {
   lastDraw = now;
   ctx.save();
 
-  const fatigueShake = running && state.breakUntil === null && state.fatigue >= 0.38
-    ? ((state.fatigue - 0.38) / 0.62) * 4.8
+  // Fadiga treme a tela nas 3 etapas (incluindo a Embalagem se chegar cansado)
+  const fatigueShake = running && state.breakUntil === null && state.fatigue >= 0.35
+    ? ((state.fatigue - 0.35) / 0.65) * 4.4
     : 0;
   const totalShake = shake * 11 + fatigueShake;
   if (totalShake > 0.2 && !reducedMotion.matches) {
@@ -1073,7 +1030,14 @@ const grabButton = byId('grab');
 const cutButton = byId('cut');
 const breakButton = byId('break');
 const sealButton = byId('seal');
+const helpButton = byId('help-btn');
 const endShiftTopButton = byId('end-shift');
+const coachModal = byId('coach-modal');
+const coachBadge = byId('coach-badge');
+const coachTitle = byId('coach-title');
+const coachDesc = byId('coach-desc');
+const coachList = byId('coach-list');
+const coachOk = byId('coach-ok');
 const feedback = byId('feedback');
 const audioButton = byId('audio');
 byId('target').textContent = String(TARGET_ORDERS);
@@ -1103,30 +1067,31 @@ function updateHud() {
   updateText(hud.processed, String(state.ordersCompleted));
 
   const rep = report(state);
-  updateText(hud.losses, `${rep.totalLosses} perdas · ${state.accidents} acid.`);
-  updateText(hud.deductions, `-${money.format(rep.deductions / 100)}`);
+  if (hud.deductions) {
+    hud.deductions.hidden = rep.deductions <= 0;
+    updateText(hud.deductions, `-${money.format(rep.deductions / 100)}`);
+  }
   updateText(hud.fatigue, percent(state.fatigue));
   if (hud.meter.value !== state.fatigue) hud.meter.value = state.fatigue;
 
   const status = breakStatus(state);
-  let breakText = 'NR-36 OK';
+  let showBreakPill = false;
+  let breakText = 'NR-36';
   let breakMode = 'ready';
   if (status.reason === 'break') {
     breakText = `Pausa ${Math.ceil(status.remaining / 1000)}s`;
     breakMode = 'active';
+    showBreakPill = true;
   } else if (status.reason === 'cooldown') {
     breakText = `Recarga ${Math.ceil(status.remaining / 1000)}s`;
     breakMode = 'wait';
-  } else if (status.reason === 'busy') {
-    breakText = 'Devolva peça';
-    breakMode = 'wait';
-  } else if (!running) {
-    breakText = 'NR-36';
-    breakMode = 'wait';
-  } else if (state.fatigue >= 0.65) {
+    showBreakPill = true;
+  } else if (running && state.fatigue >= 0.65 && status.ready) {
     breakText = 'Pausar (P)';
     breakMode = 'urgent';
+    showBreakPill = true;
   }
+  hud.breakState.hidden = !showBreakPill;
   updateText(hud.breakState, breakText);
   hud.breakState.dataset.state = breakMode;
 
@@ -1138,16 +1103,17 @@ function updateHud() {
   });
 
   if (state.order) {
-    const packName = PACKAGING_OPTIONS.find(p => p.id === state.order.requiredPackage)?.name ?? '';
-    updateText(
-      hud.orderBanner,
-      `#${state.order.number} ${state.order.name} · ${packName} (${state.order.minWeight}–${state.order.maxWeight}g)`,
-    );
+    if (state.phase === PHASES.PACKAGING && state.packaging) {
+      updateText(hud.orderBanner, `Embalagem ${state.packaging.orderIndex + 1}/${state.packaging.totalOrders} · ${state.order.name}`);
+    } else {
+      updateText(hud.orderBanner, state.order.name);
+    }
   }
   updateText(hud.phaseHint, PHASE_HINTS[state.phase] ?? '');
 
   const playing = running && !paused;
   endShiftTopButton.hidden = !running;
+  helpButton.hidden = !running;
   breakButton.disabled = !playing || !status.ready;
   breakButton.dataset.urgent = String(playing && status.ready && state.fatigue >= 0.65);
 
@@ -1512,6 +1478,10 @@ canvas.addEventListener('pointerdown', (event) => {
     }
     if (hitTestRect(pt, SEAL_BTN_RECT)) {
       sealPackage(state, now);
+      if (state.finished) {
+        finish();
+        return;
+      }
       presentEvents();
       updateHud();
       return;
@@ -1578,80 +1548,225 @@ canvas.addEventListener('pointerup', finishPointer);
 canvas.addEventListener('pointercancel', () => { draggingPackPieceId = null; });
 
 // ============================================================
-// GRÁFICO DE FADIGA (LIGHT EDITORIAL)
+// GRÁFICO DE FADIGA (HiDPI, CURVA SUAVE E ANOTAÇÃO DE PICO)
 // ============================================================
 function drawFatigueChart(result) {
   const chart = byId('fatigue-chart');
   if (!chart) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = 760;
+  const h = 175;
+  chart.width = w * dpr;
+  chart.height = h * dpr;
   const c = chart.getContext('2d');
-  const w = chart.width;
-  const h = chart.height;
-  const pad = { l: 42, r: 16, t: 14, b: 26 };
+  c.scale(dpr, dpr);
+
+  const pad = { l: 46, r: 20, t: 22, b: 28 };
   const plotW = w - pad.l - pad.r;
   const plotH = h - pad.t - pad.b;
 
-  c.clearRect(0, 0, w, h);
   c.fillStyle = '#ffffff';
   c.fillRect(0, 0, w, h);
 
   const maxTime = Math.max(SHIFT_MS, state.elapsed || SHIFT_MS);
 
-  for (const pct of [0, 0.5, 0.7, 1]) {
+  // Faixa suave de zona de risco (> 70% fadiga)
+  const riskY = pad.t + plotH * (1 - 0.7);
+  c.fillStyle = 'rgba(196, 59, 57, 0.06)';
+  c.fillRect(pad.l, pad.t, plotW, riskY - pad.t);
+  label(c, 'Zona de risco ergonômico', pad.l + plotW - 6, pad.t + 12, 'rgba(196, 59, 57, 0.75)', 9.5, 'right', '600');
+
+  // Grades horizontais
+  for (const pct of [0, 0.25, 0.5, 0.7, 1]) {
     const y = pad.t + plotH * (1 - pct);
-    c.strokeStyle = pct === 0.7 ? 'rgba(196, 61, 59, 0.4)' : '#e6ecf0';
+    c.strokeStyle = pct === 0.7 ? 'rgba(196, 59, 57, 0.45)' : '#edf2f6';
+    c.lineWidth = pct === 0.7 ? 1.2 : 1;
     c.setLineDash(pct === 0.7 ? [5, 4] : []);
     c.beginPath();
     c.moveTo(pad.l, y);
     c.lineTo(pad.l + plotW, y);
     c.stroke();
     c.setLineDash([]);
-    monoLabel(c, `${Math.round(pct * 100)}%`, pad.l - 6, y + 4, pct === 0.7 ? '#c43d3b' : '#7a8a98', 10, 'right');
+    if (pct !== 0.25) {
+      monoLabel(c, `${Math.round(pct * 100)}%`, pad.l - 8, y + 3.5, pct === 0.7 ? '#c43b39' : '#7b8d9c', 10, 'right');
+    }
   }
 
+  // Faixas de Pausa NR-36
   for (const brk of result.breakEvents ?? []) {
     const x1 = pad.l + (brk.at / maxTime) * plotW;
     const x2 = pad.l + ((brk.until ?? brk.at + 3800) / maxTime) * plotW;
-    c.fillStyle = 'rgba(29, 78, 104, 0.14)';
-    c.fillRect(x1, pad.t, Math.max(4, x2 - x1), plotH);
+    c.fillStyle = 'rgba(26, 77, 104, 0.14)';
+    c.fillRect(x1, pad.t, Math.max(6, x2 - x1), plotH);
+    label(c, 'NR-36', (x1 + x2) / 2, pad.t + plotH - 6, '#1a4d68', 9, 'center', '700');
   }
 
-  const pts = result.fatigueHistory ?? [];
-  if (pts.length > 1) {
-    c.beginPath();
-    pts.forEach((p, i) => {
-      const x = pad.l + (p.at / maxTime) * plotW;
-      const y = pad.t + plotH * (1 - p.fatigue);
-      if (i === 0) c.moveTo(x, y);
-      else c.lineTo(x, y);
-    });
-    c.strokeStyle = '#d98218';
-    c.lineWidth = 2.4;
-    c.stroke();
+  // Curva suave de fadiga + área preenchida
+  const pts = (result.fatigueHistory ?? []).map(p => ({
+    x: pad.l + (p.at / maxTime) * plotW,
+    y: pad.t + plotH * (1 - p.fatigue),
+    fatigue: p.fatigue,
+  }));
 
-    c.lineTo(pad.l + (pts[pts.length - 1].at / maxTime) * plotW, pad.t + plotH);
-    c.lineTo(pad.l, pad.t + plotH);
+  if (pts.length > 1) {
+    const traceCurve = () => {
+      c.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        const prev = pts[i - 1];
+        const curr = pts[i];
+        const mx = (prev.x + curr.x) / 2;
+        const my = (prev.y + curr.y) / 2;
+        c.quadraticCurveTo(prev.x, prev.y, mx, my);
+      }
+      const last = pts[pts.length - 1];
+      c.lineTo(last.x, last.y);
+    };
+
+    c.beginPath();
+    traceCurve();
+    c.lineTo(pts[pts.length - 1].x, pad.t + plotH);
+    c.lineTo(pts[0].x, pad.t + plotH);
     c.closePath();
     const areaGrad = c.createLinearGradient(0, pad.t, 0, pad.t + plotH);
-    areaGrad.addColorStop(0, 'rgba(217, 130, 24, 0.22)');
+    areaGrad.addColorStop(0, 'rgba(217, 130, 24, 0.28)');
     areaGrad.addColorStop(1, 'rgba(217, 130, 24, 0.02)');
     c.fillStyle = areaGrad;
     c.fill();
+
+    c.beginPath();
+    traceCurve();
+    c.strokeStyle = '#d98218';
+    c.lineWidth = 2.6;
+    c.lineJoin = 'round';
+    c.lineCap = 'round';
+    c.stroke();
+
+    // Destaque do pico máximo de fadiga
+    const peak = pts.reduce((a, b) => (b.fatigue > a.fatigue ? b : a), pts[0]);
+    if (peak.fatigue > 0.05) {
+      ellipse(c, peak.x, peak.y, 4.5, 4.5, '#ffffff');
+      c.strokeStyle = '#d98218';
+      c.lineWidth = 2;
+      c.beginPath();
+      c.arc(peak.x, peak.y, 4.5, 0, Math.PI * 2);
+      c.stroke();
+      const labelX = Math.min(pad.l + plotW - 36, Math.max(pad.l + 36, peak.x));
+      const labelY = Math.max(pad.t + 12, peak.y - 10);
+      monoLabel(c, `Pico ${Math.round(peak.fatigue * 100)}%`, labelX, labelY, '#b5680e', 10, 'center');
+    }
   }
 
+  // Marcadores de acidentes
   for (const acc of result.accidentEvents ?? []) {
     const x = pad.l + (acc.at / maxTime) * plotW;
-    c.strokeStyle = '#c43d3b';
+    c.strokeStyle = 'rgba(196, 59, 57, 0.7)';
     c.lineWidth = 1.5;
     c.beginPath();
     c.moveTo(x, pad.t);
     c.lineTo(x, pad.t + plotH);
     c.stroke();
-    ellipse(c, x, pad.t + 8, 4.5, 4.5, '#c43d3b');
+    ellipse(c, x, pad.t + 8, 4.5, 4.5, '#c43b39');
   }
 
+  // Eixo X: 06:00 a 14:00
   for (let hIdx = 0; hIdx <= HOURS; hIdx += 2) {
     const x = pad.l + (hIdx / HOURS) * plotW;
-    monoLabel(c, `${String(6 + hIdx).padStart(2, '0')}:00`, x, h - 7, '#7a8a98', 10, 'center');
+    monoLabel(c, `${String(6 + hIdx).padStart(2, '0')}:00`, x, h - 8, '#7b8d9c', 10, 'center');
+  }
+}
+
+// ============================================================
+// POP-UPS EDUCATIVOS COM PAUSA AUTOMÁTICA ENTRE ESTAÇÕES
+// ============================================================
+let coachOpen = false;
+const seenGuides = new Set();
+
+const COACH_GUIDES = {
+  [PHASES.INSPECTION]: {
+    badge: 'Estação 1 de 3 · Inspeção',
+    tone: 'default',
+    title: 'Separe os frangos infectados',
+    desc: 'A esteira passa rápido com vários frangos misturados. Identifique visualmente os defeituosos antes que saiam da tela.',
+    steps: [
+      'Clique nos frangos com manchas esverdeadas ou hematomas para jogá-los na calha de descarte.',
+      'Deixe os frangos saudáveis cruzarem a esteira para seguir ao corte.',
+      'Atenção: qualquer frango infectado que escapar vai aparecer na sua tábua na próxima estação!',
+    ],
+  },
+  [PHASES.CUTTING]: {
+    badge: 'Estação 2 de 3 · Corte',
+    tone: 'default',
+    title: 'Corte no ritmo da esteira',
+    desc: 'Os frangos aprovados (e eventuais infectados que escaparam) agora passam pela esteira de corte.',
+    steps: [
+      'Pressione E ou clique no frango da esteira para trazê-lo à tábua.',
+      'Observe o anel encolher e clique ou pressione Espaço exatamente em CORTE AGORA!',
+      'Aperte E para devolver. Se vier um frango infectado, aperte E para descartá-lo sem cortar!',
+    ],
+  },
+  [PHASES.PACKAGING]: {
+    badge: 'Estação 3 de 3 · Embalagem',
+    tone: 'default',
+    title: 'Embale e pese na faixa verde',
+    desc: 'Feche o pedido selecionando a embalagem correta e acertando o peso exigido na balança.',
+    steps: [
+      'Clique no topo na embalagem compatível com o pedido atual (Bandeja, Vácuo ou Caixa).',
+      'Arraste os cortes da bandeja para a balança até a agulha ficar dentro da faixa verde.',
+      'Clique em Selar e entregar (ou pressione Enter) para concluir o pedido.',
+    ],
+  },
+  fatigue: {
+    badge: 'Alerta NR-36 · Fadiga alta',
+    tone: 'danger',
+    title: 'Hora de considerar uma Pausa NR-36',
+    desc: 'Sua fadiga passou de 65%. O desgaste repetitivo está afetando sua precisão na linha.',
+    steps: [
+      'Com fadiga alta, o anel de corte fica mais rápido, a tela treme e a balança começa a oscilar.',
+      'Pressione P (ou clique em Pausa NR-36) para recuperar fadiga e reduzir o risco de acidentes.',
+      'O relógio do turno não para na pausa, mas evitar um acidente protege sua saúde e seu pagamento.',
+    ],
+  },
+};
+
+function openCoach(key) {
+  const guide = COACH_GUIDES[key];
+  if (!guide || !running) return;
+  seenGuides.add(key);
+  coachBadge.textContent = guide.badge;
+  coachBadge.dataset.tone = guide.tone;
+  coachTitle.textContent = guide.title;
+  coachDesc.textContent = guide.desc;
+  coachList.innerHTML = guide.steps
+    .map((text, idx) => `<li><span class="coach-step-num">${idx + 1}</span><span>${text}</span></li>`)
+    .join('');
+  coachOpen = true;
+  coachModal.hidden = false;
+  if (!paused) {
+    const now = performance.now();
+    advance(state, gameTime(now));
+    paused = true;
+    pausedAt = now;
+    cancelAnimationFrame(frame);
+    stopHum();
+    draw(now);
+  }
+  byId('paused').hidden = true;
+  updateHud();
+  coachOk.focus();
+}
+
+function closeCoach() {
+  if (!coachOpen) return;
+  coachOpen = false;
+  coachModal.hidden = true;
+  if (running && paused) {
+    const now = performance.now();
+    pauseOffset += now - pausedAt;
+    paused = false;
+    lastDraw = now;
+    updateHud();
+    canvas.focus({ preventScroll: true });
+    frame = requestAnimationFrame(tick);
   }
 }
 
@@ -1681,10 +1796,33 @@ function saveRecord(result) {
   return { previous, record, best: !previous || result.net > previous.net };
 }
 
+// Recorde da sessão atual (em memória durante a sessão aberta)
+let sessionRecord = {
+  shifts: 0,
+  bestNet: -Infinity,
+  bestOrders: 0,
+  bestPoints: 0,
+};
+
+function updateSessionRecord(result) {
+  sessionRecord.shifts++;
+  const isNewBest = sessionRecord.shifts === 1 || result.net > sessionRecord.bestNet;
+  sessionRecord.bestNet = Math.max(sessionRecord.bestNet, result.net);
+  sessionRecord.bestOrders = Math.max(sessionRecord.bestOrders, result.ordersCompleted);
+  sessionRecord.bestPoints = Math.max(sessionRecord.bestPoints, result.points);
+  return { ...sessionRecord, isNewBest };
+}
+
+const finishModal = byId('finish-modal');
+const finishStamp = byId('finish-stamp');
+const finishSessionBadge = byId('finish-session-badge');
+
 function finish() {
   cancelAnimationFrame(frame);
   running = false;
   paused = false;
+  coachOpen = false;
+  coachModal.hidden = true;
   byId('paused').hidden = true;
   draggingPackPieceId = null;
   stopHum();
@@ -1702,34 +1840,49 @@ function finish() {
         : String(value);
   }
 
-  const stamp = byId('report-stamp');
-  if (stamp) {
-    if (result.accidents > 0) {
-      stamp.textContent = 'Acidente no turno';
-      stamp.dataset.tone = 'danger';
-    } else if (result.ordersCompleted >= result.target) {
-      stamp.textContent = 'Meta cumprida';
-      stamp.dataset.tone = 'good';
-    } else if (result.maxFatigue >= 0.7) {
-      stamp.textContent = 'Risco ergonômico';
-      stamp.dataset.tone = 'warn';
-    } else {
-      stamp.textContent = 'Turno encerrado';
-      stamp.dataset.tone = 'warn';
-    }
+  let stampText = 'Turno encerrado';
+  let stampTone = 'warn';
+  if (result.accidents > 0) {
+    stampText = 'Acidente no turno';
+    stampTone = 'danger';
+  } else if (result.ordersCompleted >= result.target) {
+    stampText = 'Meta cumprida';
+    stampTone = 'good';
+  } else if (result.maxFatigue >= 0.7) {
+    stampText = 'Risco ergonômico';
+    stampTone = 'warn';
   }
 
+  const stamp = byId('report-stamp');
+  if (stamp) {
+    stamp.textContent = stampText;
+    stamp.dataset.tone = stampTone;
+  }
+
+  const sess = updateSessionRecord(result);
   byId('reflection').textContent = reflect(result);
   drawFatigueChart(result);
   const { previous, best } = saveRecord(result);
-  byId('record').textContent = best
-    ? (previous ? `Novo recorde líquido! Anterior: ${money.format(previous.net / 100)}` : '')
-    : `Seu recorde: ${money.format(previous.net / 100)} líquidos · ${previous.ordersCompleted} pedidos`;
+  const sessionText = `Melhor líquido: ${money.format(sess.bestNet / 100)} · ${sess.bestOrders}/${result.target} pedidos · ${sess.bestPoints} pts (${sess.shifts} ${sess.shifts === 1 ? 'turno' : 'turnos'})`;
+  byId('record').textContent = `Recorde da sessão — ${sessionText}` + (previous && !best ? ` | Recorde geral: ${money.format(previous.net / 100)}` : '');
+
+  // Preenche e abre o pop-up de fechamento de turno
+  if (finishModal) {
+    finishStamp.textContent = stampText;
+    finishStamp.dataset.tone = stampTone === 'good' ? 'default' : stampTone;
+    finishSessionBadge.hidden = !sess.isNewBest;
+    byId('fm-orders').textContent = `${result.ordersCompleted}/${result.target}`;
+    byId('fm-net').textContent = money.format(result.net / 100);
+    byId('fm-risk').textContent = `${result.totalLosses} · ${result.accidents}`;
+    byId('fm-deductions').textContent = `-${money.format(result.deductions / 100)}`;
+    byId('fm-session-record').textContent = sessionText;
+    finishModal.hidden = false;
+  }
+
   byId('actions').hidden = true;
   byId('results').hidden = false;
   updateHud();
-  byId('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  byId('result-title').focus();
+  byId('fm-report')?.focus();
 }
 
 function endSessionNow() {
@@ -1749,14 +1902,21 @@ function tick(timestamp) {
   if (timestamp >= feedbackUntil && feedback.textContent) feedback.textContent = '';
   updateHud();
   draw(timestamp);
-  if (state.finished) finish();
-  else frame = requestAnimationFrame(tick);
+  if (state.finished) {
+    finish();
+    return;
+  }
+  frame = requestAnimationFrame(tick);
 }
 
 function start(event) {
   cancelAnimationFrame(frame);
   unlockAudio();
   paused = false;
+  coachOpen = false;
+  coachModal.hidden = true;
+  if (finishModal) finishModal.hidden = true;
+  seenGuides.clear();
   pauseOffset = 0;
   byId('paused').hidden = true;
   lastFrame = performance.now();
@@ -1820,6 +1980,13 @@ function setPaused(value) {
 
 document.addEventListener('keydown', (event) => {
   if (!running || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (coachOpen) {
+    if (!event.repeat && (event.key === 'Enter' || event.code === 'Space' || event.key === 'Escape')) {
+      event.preventDefault();
+      closeCoach();
+    }
+    return;
+  }
   if (event.key === 'Escape') {
     if (!event.repeat) setPaused(!paused);
     return;
@@ -1848,6 +2015,10 @@ document.addEventListener('keydown', (event) => {
     event.preventDefault();
     unlockAudio();
     sealPackage(state, now);
+    if (state.finished) {
+      finish();
+      return;
+    }
     presentEvents();
     updateHud();
   }
@@ -1881,6 +2052,10 @@ sealButton.addEventListener('click', () => {
   if (!running || paused) return;
   unlockAudio();
   sealPackage(state, gameTime(performance.now()));
+  if (state.finished) {
+    finish();
+    return;
+  }
   presentEvents();
   updateHud();
 });
@@ -1888,6 +2063,11 @@ sealButton.addEventListener('click', () => {
 for (const id of ['end-shift', 'finish-btn', 'end-from-pause']) {
   byId(id)?.addEventListener('click', endSessionNow);
 }
+coachOk.addEventListener('click', closeCoach);
+helpButton.addEventListener('click', () => {
+  if (!running) return;
+  openCoach(state.phase);
+});
 
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) setPaused(true);
@@ -1895,12 +2075,18 @@ document.addEventListener('visibilitychange', () => {
 audioButton.addEventListener('click', () => {
   const enabled = audioButton.getAttribute('aria-pressed') !== 'true';
   audioButton.setAttribute('aria-pressed', String(enabled));
-  audioButton.textContent = enabled ? 'Som ligado' : 'Som desligado';
+  audioButton.textContent = enabled ? 'Som' : 'Mudo';
   if (enabled) unlockAudio();
   else stopHum();
 });
 byId('pause').addEventListener('click', () => setPaused(!paused));
 byId('resume').addEventListener('click', () => setPaused(false));
+byId('fm-report')?.addEventListener('click', () => {
+  if (finishModal) finishModal.hidden = true;
+  byId('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  byId('result-title').focus();
+});
+byId('fm-replay')?.addEventListener('click', start);
 for (const id of ['start', 'restart', 'replay']) byId(id).addEventListener('click', start);
 
 updateHud();

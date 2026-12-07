@@ -162,55 +162,49 @@ test('Phase 2: letting timing ring expire triggers timeout accident across times
   assert.ok((tiredTiming.perfectUntil - tiredTiming.perfectFrom) < freshPerfectW);
 });
 
-test('Phase 2 -> Phase 3 -> next order: cutting batch transitions to packaging, weighing, and delivery', () => {
+test('linear 3 stages: all Inspection -> all Cutting -> all Packaging -> shift finishes without looping', () => {
   const state = createShift(0, { seed: 41, orderOffset: 0 });
   let now = reachCuttingPhase(state, 0, { letInfectedPass: 0 });
   now = finishCuttingBatch(state, now);
   assert.equal(state.phase, PHASES.PACKAGING);
 
-  assert.equal(selectPackaging(state, state.packaging.requiredPackage, now + 50), state.packaging.requiredPackage);
-  const { minWeight, maxWeight, trayPieces } = state.packaging;
-  let chosen = null;
-  for (let mask = 1; mask < (1 << trayPieces.length); mask++) {
-    const sum = trayPieces.reduce((acc, p, i) => (mask & (1 << i) ? acc + p.weight : acc), 0);
-    if (sum >= minWeight && sum <= maxWeight) {
-      chosen = trayPieces.filter((_, i) => Boolean(mask & (1 << i)));
-      break;
+  for (let orderIdx = 0; orderIdx < TARGET_ORDERS; orderIdx++) {
+    assert.equal(state.phase, PHASES.PACKAGING);
+    assert.equal(state.packaging.orderIndex, orderIdx);
+    assert.equal(selectPackaging(state, state.packaging.requiredPackage, now + 50), state.packaging.requiredPackage);
+    const { minWeight, maxWeight, trayPieces } = state.packaging;
+    let chosen = null;
+    for (let mask = 1; mask < (1 << trayPieces.length); mask++) {
+      const sum = trayPieces.reduce((acc, p, i) => (mask & (1 << i) ? acc + p.weight : acc), 0);
+      if (sum >= minWeight && sum <= maxWeight) {
+        chosen = trayPieces.filter((_, i) => Boolean(mask & (1 << i)));
+        break;
+      }
     }
+    assert.ok(chosen);
+    for (const p of chosen) {
+      now += 60;
+      setPieceOnScale(state, p.id, true, now);
+    }
+    assert.equal(getScaleWeight(state).inRange, true);
+    now += 80;
+    assert.equal(sealPackage(state, now), 'delivered');
   }
-  assert.ok(chosen);
-  for (const p of chosen) {
-    now += 60;
-    setPieceOnScale(state, p.id, true, now);
-  }
-  assert.equal(getScaleWeight(state).inRange, true);
-  assert.equal(sealPackage(state, now + 80), 'delivered');
-  assert.equal(state.ordersCompleted, 1);
-  assert.equal(state.phase, PHASES.INSPECTION);
-  assert.equal(state.order.number, 2);
+  assert.equal(state.ordersCompleted, TARGET_ORDERS);
+  assert.equal(state.finished, true);
 });
 
-test('fatigue causes tremor & scale oscillation; NR-36 break recovers fatigue with cooldown', () => {
+test('fatigue increases in Inspection/Cutting, stays frozen in Packaging, and NR-36 break recovers fatigue', () => {
   const state = createShift(0, { seed: 55, orderOffset: 1 });
   let now = reachCuttingPhase(state, 0, { letInfectedPass: 0 });
-  now = finishCuttingBatch(state, now);
-  setPieceOnScale(state, state.packaging.trayPieces[0].id, true, now + 40);
+  assert.ok(state.fatigue > 0, 'Fadiga deve subir na Inspeção');
+  const fatigueBeforeCut = state.fatigue;
 
-  state.fatigue = 0;
-  assert.equal(getFatigueTremor(state).amplitude, 0);
-  assert.equal(getScaleWeight(state).oscillation, 0);
-
+  // Pausa NR-36 no corte reduz fadiga e impõe cooldown
   state.fatigue = 0.85;
   assert.ok(getFatigueTremor(state).amplitude > 10);
-  let sawOsc = false;
-  for (let dt = 0; dt < 400; dt += 40) {
-    advance(state, now + 100 + dt);
-    if (Math.abs(getScaleWeight(state).oscillation) > 10) sawOsc = true;
-  }
-  assert.ok(sawOsc);
-
   const tired = state.fatigue;
-  const breakAt = now + 600;
+  const breakAt = now + 200;
   assert.equal(takeBreak(state, breakAt), 'break');
   assert.equal(breakStatus(state).reason, 'break');
   advance(state, breakAt + TUNING.breakMs);
@@ -218,6 +212,31 @@ test('fatigue causes tremor & scale oscillation; NR-36 break recovers fatigue wi
   assert.equal(breakStatus(state).reason, 'cooldown');
   advance(state, breakAt + TUNING.breakMs + TUNING.breakCooldown);
   assert.equal(breakStatus(state).ready, true);
+
+  // Avança para Embalagem: fadiga não aumenta e balança não oscila
+  now = finishCuttingBatch(state, breakAt + TUNING.breakMs + TUNING.breakCooldown + 100);
+  assert.equal(state.phase, PHASES.PACKAGING);
+  const fatigueAtPackStart = state.fatigue;
+  advance(state, now + 5000);
+  setPieceOnScale(state, state.packaging.trayPieces[0].id, true, now + 5100);
+  assert.equal(state.fatigue, fatigueAtPackStart);
+  assert.equal(getScaleWeight(state).oscillation, 0);
+  assert.ok(fatigueBeforeCut >= 0);
+});
+
+test('every packaging order has exactly one unique valid combination of pieces in the green weight range', () => {
+  for (const order of engine.ORDERS) {
+    assert.equal(order.minWeight % 10, 0);
+    assert.equal(order.maxWeight % 10, 0);
+    assert.ok(order.pieceWeights.every(w => w % 10 === 0));
+    const validSubsets = [];
+    const n = order.pieceWeights.length;
+    for (let mask = 1; mask < (1 << n); mask++) {
+      const sum = order.pieceWeights.reduce((acc, w, i) => (mask & (1 << i) ? acc + w : acc), 0);
+      if (sum >= order.minWeight && sum <= order.maxWeight) validSubsets.push(sum);
+    }
+    assert.equal(validSubsets.length, 1, `Pedido ${order.id} deve ter exatamente 1 combinação válida`);
+  }
 });
 
 test('finishShift closes the session early and produces a complete final report', () => {

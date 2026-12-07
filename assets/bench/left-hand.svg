@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 280" fill="none">
+  <defs>
+    <filter id="shadow" x="-15%" y="-15%" width="140%" height="140%">
+      <feDropShadow dx="3" dy="8" stdDeviation="6" flood-color="#142330" flood-opacity="0.16"/>
+    </filter>
+    <linearGradient id="coat" x1="20" y1="260" x2="195" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#dde6ec"/>
+      <stop offset="48%" stop-color="#f3f7fa"/>
+      <stop offset="100%" stop-color="#ffffff"/>
+    </linearGradient>
+    <linearGradient id="cuff" x1="125" y1="120" x2="195" y2="180" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e3eef5"/>
+      <stop offset="100%" stop-color="#c9dce8"/>
+    </linearGradient>
+    <linearGradient id="gloveMain" x1="155" y1="55" x2="290" y2="175" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6bb8e0"/>
+      <stop offset="52%" stop-color="#4390bd"/>
+      <stop offset="100%" stop-color="#2b6b92"/>
+    </linearGradient>
+    <linearGradient id="gloveFinger" x1="210" y1="45" x2="310" y2="155" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#76c2e8"/>
+      <stop offset="60%" stop-color="#4998c4"/>
+      <stop offset="100%" stop-color="#31759d"/>
+    </linearGradient>
+    <linearGradient id="gloveSheen" x1="180" y1="75" x2="245" y2="125" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <g filter="url(#shadow)">
+    <!-- Antebraço com avental branco saindo suavemente pelo canto inferior esquerdo -->
+    <path d="M-20 295 C42 238 92 192 140 144 L196 196 C148 242 104 282 64 315 Z"
+          fill="url(#coat)" stroke="#b3c3cf" stroke-width="2" stroke-linejoin="round"/>
+    <!-- Dobras suaves do tecido -->
+    <path d="M24 270 C74 228 112 194 150 158" stroke="#c3d2dc" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
+    <path d="M56 286 C98 250 132 218 168 184" stroke="#c3d2dc" stroke-width="1.6" stroke-linecap="round" opacity="0.55"/>
+
+    <!-- Punho elástico sanitário -->
+    <path d="M134 142 C148 134 156 130 164 134 L204 174 C208 182 204 190 194 200 L140 148 Z"
+          fill="url(#cuff)" stroke="#9db5c6" stroke-width="1.6" stroke-linejoin="round"/>
+
+    <!-- Palma e dorso da luva nitrílica azul -->
+    <path d="M152 138 C164 108 188 86 218 82 C240 79 260 88 272 104 C284 122 280 150 264 166 C246 184 214 188 192 178 Z"
+          fill="url(#gloveMain)" stroke="#235776" stroke-width="2" stroke-linejoin="round"/>
+
+    <!-- Polegar anatômico curvado para cima -->
+    <path d="M196 92 C202 72 216 58 232 56 C242 55 249 62 248 72 C246 84 234 94 218 100"
+          fill="url(#gloveFinger)" stroke="#235776" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Indicador curvado apoiando na tábua -->
+    <path d="M240 82 C264 76 288 80 302 90 C309 96 308 106 298 110 C282 115 262 112 246 106"
+          fill="url(#gloveFinger)" stroke="#235776" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Dedo médio curvado -->
+    <path d="M254 104 C278 102 302 108 312 118 C318 125 314 134 303 137 C286 140 268 135 252 128"
+          fill="url(#gloveFinger)" stroke="#235776" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Dedo anelar curvado -->
+    <path d="M252 128 C274 128 294 134 302 144 C306 151 302 159 292 161 C276 163 260 158 246 150"
+          fill="url(#gloveFinger)" stroke="#235776" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Dedo mínimo curvado -->
+    <path d="M240 150 C258 152 276 158 282 166 C285 172 280 179 271 180 C256 181 240 176 228 168"
+          fill="url(#gloveFinger)" stroke="#235776" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+
+    <!-- Brilho suave no dorso e nós dos dedos -->
+    <ellipse cx="212" cy="122" rx="28" ry="15" transform="rotate(-22 212 122)" fill="url(#gloveSheen)"/>
+    <path d="M266 92 C274 91 282 93 288 96" stroke="#ffffff" stroke-opacity="0.34" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M276 116 C284 116 292 118 298 122" stroke="#ffffff" stroke-opacity="0.30" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M272 140 C280 141 286 143 291 146" stroke="#ffffff" stroke-opacity="0.26" stroke-width="2" stroke-linecap="round"/>
+  </g>
+</svg>

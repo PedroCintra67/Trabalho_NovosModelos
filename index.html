@@ -1,38 +1,39 @@
 <!doctype html>
 <html lang="pt-BR" data-type="software">
+
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f7f9">
+  <meta name="theme-color" content="#f4f6f8">
   <meta name="page-type" content="software">
   <meta name="site-kind" content="gaming">
-  <meta name="description" content="Serious game 2D em primeira pessoa sobre linha de produção frigorífica (Inspeção, Corte e Embalagem) e NR-36.">
+  <meta name="description"
+    content="Serious game 2D em primeira pessoa sobre linha de produção frigorífica (Inspeção, Corte e Embalagem) e NR-36.">
   <title>Turno na Esteira — Linha Frigorífica &amp; NR-36</title>
-  <link rel="stylesheet" href="./styles/turno.css">
-  <script type="module" src="./src/ui.mjs"></script>
+  <link rel="stylesheet" href="./styles/turno.css?v=10">
+  <script type="module" src="./src/ui.mjs?v=10"></script>
 </head>
+
 <body>
   <a class="skip" href="#jogo">Ir para o jogo</a>
   <main id="jogo" class="shell">
     <header class="masthead">
-      <div class="brand">
-        <h1>Turno na Esteira</h1>
-        <span class="badge-nr36">NR-36 · Setor Frio 4 °C</span>
-      </div>
+      <h1>Turno na Esteira</h1>
       <div class="top-tools">
-        <button id="audio" class="secondary" type="button" aria-pressed="true">Som ligado</button>
-        <button id="end-shift" class="secondary danger-outline" type="button" hidden>Encerrar turno</button>
+        <button id="help-btn" class="ghost-btn" type="button" hidden title="Ver instruções desta estação">Ajuda</button>
+        <button id="audio" class="ghost-btn" type="button" aria-pressed="true">Som</button>
+        <button id="end-shift" class="ghost-btn danger-text" type="button" hidden>Encerrar turno</button>
       </div>
     </header>
 
     <section class="machine" aria-label="Posto de trabalho">
-      <!-- HUD minimalista e objetiva -->
+      <!-- HUD minimalista com apenas o essencial -->
       <div class="hud">
         <div class="hud-cell hud-fatigue">
           <div class="hud-row">
             <label for="fatigue">Fadiga</label>
             <strong id="fatigue-value" class="val-fatigue">0%</strong>
-            <span id="break-state" class="pill-status" data-state="wait">NR-36</span>
+            <span id="break-state" class="pill-status" data-state="ready" hidden>NR-36</span>
           </div>
           <div class="meter-wrap">
             <meter id="fatigue" min="0" max="1" low="0.5" high="0.72" optimum="0" value="0"></meter>
@@ -45,33 +46,25 @@
             <span class="phase-pill" id="pill-cutting" role="listitem">2. Corte</span>
             <span class="phase-pill" id="pill-packaging" role="listitem">3. Embalagem</span>
           </div>
-          <p id="order-banner" class="order-banner">Pedido #1 · Aguardando início</p>
+          <p id="order-banner" class="order-banner">Pedido #1</p>
         </div>
 
-        <div class="hud-cell hud-clock">
-          <strong id="clock" role="timer">06:00</strong>
-          <div class="hud-sub">
-            <span id="time-left">120s</span>
-            <span class="sep">·</span>
-            <span id="hour">H1/8</span>
+        <div class="hud-cell hud-summary">
+          <div class="summary-pair">
+            <strong id="clock" role="timer">06:00</strong>
+            <span id="time-left" class="hud-muted">240s</span>
           </div>
-        </div>
-
-        <div class="hud-cell hud-metrics">
-          <div class="hud-row">
-            <span class="metric-label">Pedidos</span>
-            <strong class="val-primary"><span id="processed">0</span><small>/<span id="target">4</span></small></strong>
-          </div>
-          <div class="metric-chips">
-            <span id="losses" class="chip">0 perdas · 0 acid.</span>
-            <span id="deductions" class="chip chip-danger">-R$ 0,00</span>
+          <div class="summary-pair">
+            <strong class="val-primary"><span id="processed">0</span><small>/<span id="target">3</span></small></strong>
+            <span id="deductions" class="chip-danger" hidden>-R$ 0,00</span>
           </div>
         </div>
       </div>
 
       <div id="stage" class="stage">
         <div class="viewport">
-          <canvas id="line" width="1000" height="520" aria-label="Linha de produção frigorífica em primeira pessoa" aria-describedby="controls keyboard" tabindex="-1">
+          <canvas id="line" width="1000" height="520" aria-label="Linha de produção frigorífica em primeira pessoa"
+            aria-describedby="controls keyboard" tabindex="-1">
             Esta interface precisa de um navegador compatível com Canvas.
           </canvas>
         </div>
@@ -79,21 +72,74 @@
         <div id="briefing" class="briefing">
           <p class="eyebrow">Simulação de Trabalho · NR-36</p>
           <h2>Oito horas na linha de aves.</h2>
-          <p>Feche cada pedido passando pelas 3 estações enquanto a fadiga acumula tremor, desgaste visual e risco de acidente.</p>
+          <p>Passe pelas 3 etapas do turno em sequência: primeiro toda a <strong>Inspeção</strong>, depois todo o
+            <strong>Corte</strong> e por fim toda a <strong>Embalagem</strong>. A fadiga atua na inspeção e no corte.
+          </p>
           <button class="primary" type="button" id="start">Iniciar turno <span aria-hidden="true">→</span></button>
           <ol class="steps">
-            <li><strong>1. Inspeção:</strong> Clique nos frangos <em>infectados/manchados</em> na esteira rápida; os que passarem entram no corte.</li>
-            <li><strong>2. Corte:</strong> Pegue (<kbd>E</kbd> ou clique), corte no instante <em>CORTE AGORA</em> (clique/<kbd>Espaço</kbd>) e devolva (<kbd>E</kbd>).</li>
-            <li><strong>3. Embalagem:</strong> Escolha a embalagem compatível, arraste os cortes à balança até a <em>faixa verde</em> e sele.</li>
-            <li><kbd>P</kbd> ativa a <strong>Pausa NR-36</strong> para reduzir a fadiga (o relógio continua).</li>
+            <li><strong>1. Inspeção:</strong> Clique nos frangos <em>infectados/manchados</em> na esteira rápida; os que
+              passarem entram no corte.</li>
+            <li><strong>2. Corte:</strong> Pegue (<kbd>E</kbd>/clique), corte em <em>CORTE AGORA</em>
+              (<kbd>Espaço</kbd>/clique) e devolva (<kbd>E</kbd>).</li>
+            <li><strong>3. Embalagem:</strong> Embale e pese os 3 pedidos na <em>faixa verde</em> para encerrar o turno.
+            </li>
+            <li><kbd>P</kbd> ativa a <strong>Pausa NR-36</strong> para reduzir a fadiga na inspeção e no corte.</li>
           </ol>
         </div>
 
+        <!-- Pop-up educativo automático com pausa entre estações -->
+        <div id="coach-modal" class="coach-backdrop" role="dialog" aria-modal="true" aria-labelledby="coach-title"
+          hidden>
+          <div class="coach-card">
+            <div class="coach-top">
+              <span id="coach-badge" class="coach-badge">Estação 1 de 3</span>
+              <span class="coach-paused-pill">Jogo pausado</span>
+            </div>
+            <h3 id="coach-title">Inspeção na Esteira</h3>
+            <p id="coach-desc" class="coach-desc"></p>
+            <ul id="coach-list" class="coach-list"></ul>
+            <div class="coach-foot">
+              <button class="primary" type="button" id="coach-ok">Entendi, continuar <span
+                  aria-hidden="true">→</span></button>
+              <span class="coach-shortcut">ou pressione <kbd>Enter</kbd></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pop-up de fechamento de turno com resumo e recorde da sessão -->
+        <div id="finish-modal" class="coach-backdrop" role="dialog" aria-modal="true" aria-labelledby="finish-modal-title" hidden>
+          <div class="coach-card finish-card">
+            <div class="coach-top">
+              <span id="finish-stamp" class="coach-badge">Turno encerrado</span>
+              <span id="finish-session-badge" class="session-badge" hidden>Novo recorde da sessão</span>
+            </div>
+            <h3 id="finish-modal-title">Fechamento do turno</h3>
+            <div class="finish-kpis">
+              <div class="kpi"><span class="kpi-label">Pedidos</span><strong id="fm-orders">0/3</strong></div>
+              <div class="kpi"><span class="kpi-label">Valor líquido</span><strong id="fm-net">R$ 0,00</strong></div>
+              <div class="kpi"><span class="kpi-label">Perdas · Acid.</span><strong id="fm-risk">0 · 0</strong></div>
+              <div class="kpi"><span class="kpi-label">Descontos</span><strong id="fm-deductions" class="kpi-danger">R$ 0,00</strong></div>
+            </div>
+            <div class="session-record-box">
+              <span class="kpi-label">Recorde da sessão</span>
+              <p id="fm-session-record" class="session-record-text"></p>
+            </div>
+            <div class="coach-foot">
+              <button class="primary" type="button" id="fm-report">Ver relatório completo</button>
+              <button class="secondary" type="button" id="fm-replay">Novo turno →</button>
+            </div>
+          </div>
+        </div>
+
         <div id="paused" class="paused" hidden>
-          <p class="eyebrow">Turno pausado</p>
-          <div class="paused-actions">
-            <button class="primary" type="button" id="resume">Continuar <span aria-hidden="true">→</span></button>
-            <button class="secondary danger-outline" type="button" id="end-from-pause">Encerrar e ver relatório</button>
+          <div class="paused-card">
+            <p class="eyebrow">Turno pausado</p>
+            <h3>Descanso do jogador</h3>
+            <div class="paused-actions">
+              <button class="primary" type="button" id="resume">Continuar <span aria-hidden="true">→</span></button>
+              <button class="secondary danger-outline" type="button" id="end-from-pause">Encerrar e ver
+                relatório</button>
+            </div>
           </div>
         </div>
 
@@ -114,9 +160,12 @@
     <div class="below" id="actions" hidden>
       <details id="keyboard">
         <summary>Regras e atalhos</summary>
-        <p><strong>Fase 1:</strong> Clique nos frangos infectados/manchados para descartá-los. Frangos infectados que passarem entram na esteira de corte.</p>
-        <p><strong>Fase 2:</strong> <kbd>E</kbd> (ou clique) pega/devolve o frango; clique/<kbd>Espaço</kbd> corta no anel <em>CORTE AGORA</em>. Tempo esgotado gera acidente.</p>
-        <p><strong>Fase 3:</strong> Selecione a embalagem compatível, arraste os cortes à balança até a faixa verde e pressione <kbd>Enter</kbd> ou <em>Selar</em>.</p>
+        <p><strong>Fase 1:</strong> Clique nos frangos infectados/manchados para descartá-los. Frangos infectados que
+          passarem entram na esteira de corte.</p>
+        <p><strong>Fase 2:</strong> <kbd>E</kbd> (ou clique) pega/devolve o frango; clique/<kbd>Espaço</kbd> corta no
+          anel <em>CORTE AGORA</em>. Tempo esgotado gera acidente.</p>
+        <p><strong>Fase 3:</strong> Selecione a embalagem compatível, arraste os cortes à balança até a faixa verde e
+          pressione <kbd>Enter</kbd> ou <em>Selar</em>.</p>
         <p><strong>Geral:</strong> <kbd>P</kbd> Pausa NR-36 · <kbd>Esc</kbd> Pausar jogo.</p>
       </details>
       <div class="below-buttons">
@@ -146,41 +195,91 @@
             <i class="dot dot-acc"></i> Acidente
           </span>
         </div>
-        <canvas id="fatigue-chart" width="760" height="150" aria-label="Gráfico de fadiga ao longo do turno"></canvas>
+        <canvas id="fatigue-chart" width="760" height="175" aria-label="Gráfico de fadiga ao longo do turno"></canvas>
       </div>
 
       <div class="result-grid">
         <section class="factory" aria-labelledby="factory-title">
           <h3 id="factory-title">Produção &amp; Qualidade</h3>
           <dl>
-            <div><dt>Pedidos entregues</dt><dd id="r-ordersCompleted"></dd></div>
-            <div><dt>Meta de pedidos</dt><dd id="r-target"></dd></div>
-            <div><dt>Defeitos descartados (Inspeção)</dt><dd id="r-inspectedDefects"></dd></div>
-            <div><dt>Perdas na linha</dt><dd id="r-lost"></dd></div>
-            <div><dt>Pacotes rejeitados / devoluções</dt><dd id="r-badReturns"></dd></div>
-            <div><dt>Cortes perfeitos</dt><dd id="r-cleanCuts"></dd></div>
-            <div><dt>Cortes contaminados</dt><dd id="r-contaminatedCuts"></dd></div>
-            <div><dt>Pontuação total</dt><dd id="r-points"></dd></div>
+            <div>
+              <dt>Pedidos entregues</dt>
+              <dd id="r-ordersCompleted"></dd>
+            </div>
+            <div>
+              <dt>Meta de pedidos</dt>
+              <dd id="r-target"></dd>
+            </div>
+            <div>
+              <dt>Defeitos descartados (Inspeção)</dt>
+              <dd id="r-inspectedDefects"></dd>
+            </div>
+            <div>
+              <dt>Perdas na linha</dt>
+              <dd id="r-lost"></dd>
+            </div>
+            <div>
+              <dt>Pacotes rejeitados / devoluções</dt>
+              <dd id="r-badReturns"></dd>
+            </div>
+            <div>
+              <dt>Cortes perfeitos</dt>
+              <dd id="r-cleanCuts"></dd>
+            </div>
+            <div>
+              <dt>Cortes contaminados</dt>
+              <dd id="r-contaminatedCuts"></dd>
+            </div>
+            <div>
+              <dt>Pontuação total</dt>
+              <dd id="r-points"></dd>
+            </div>
           </dl>
         </section>
         <section class="worker" aria-labelledby="worker-title">
           <h3 id="worker-title">Saúde, Acidentes &amp; Descontos</h3>
           <dl>
-            <div><dt>Fadiga final / máxima</dt><dd id="r-fatigue"></dd></div>
-            <div><dt>Pausas NR-36</dt><dd id="r-breaks"></dd></div>
-            <div><dt>Cortes imprecisos</dt><dd id="r-cutErrors"></dd></div>
-            <div><dt>Acidentes</dt><dd id="r-accidents"></dd></div>
-            <div><dt>Valor bruto simulado</dt><dd id="r-gross"></dd></div>
-            <div><dt>Bônus por sequência</dt><dd id="r-bonus"></dd></div>
-            <div><dt>Descontos aplicados</dt><dd id="r-deductions"></dd></div>
-            <div class="net"><dt>Valor líquido</dt><dd id="r-net"></dd></div>
+            <div>
+              <dt>Fadiga final / máxima</dt>
+              <dd id="r-fatigue"></dd>
+            </div>
+            <div>
+              <dt>Pausas NR-36</dt>
+              <dd id="r-breaks"></dd>
+            </div>
+            <div>
+              <dt>Cortes imprecisos</dt>
+              <dd id="r-cutErrors"></dd>
+            </div>
+            <div>
+              <dt>Acidentes</dt>
+              <dd id="r-accidents"></dd>
+            </div>
+            <div>
+              <dt>Valor bruto simulado</dt>
+              <dd id="r-gross"></dd>
+            </div>
+            <div>
+              <dt>Bônus por sequência</dt>
+              <dd id="r-bonus"></dd>
+            </div>
+            <div>
+              <dt>Descontos aplicados</dt>
+              <dd id="r-deductions"></dd>
+            </div>
+            <div class="net">
+              <dt>Valor líquido</dt>
+              <dd id="r-net"></dd>
+            </div>
           </dl>
         </section>
       </div>
       <p id="record" class="record"></p>
       <button class="primary" type="button" id="replay">Iniciar novo turno <span aria-hidden="true">→</span></button>
-      <p class="source">A NR-36 (Ministério do Trabalho, 2013) regula a segurança e a saúde no trabalho em frigoríficos e prevê pausas de recuperação psicofisiológica ao longo da jornada. Os valores do jogo são fictícios.</p>
+      <p class="source">A NR-36 (Ministério do Trabalho, 2013) regula a segurança e a saúde no trabalho em frigoríficos
+        e prevê pausas de recuperação psicofisiológica ao longo da jornada. Os valores do jogo são fictícios.</p>
     </section>
   </main>
 </body>
+
 </html>

@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 260" fill="none">
+  <defs>
+    <filter id="knifeShadow" x="-10%" y="-15%" width="130%" height="145%">
+      <feDropShadow dx="2" dy="9" stdDeviation="6" flood-color="#142330" flood-opacity="0.16"/>
+    </filter>
+    <linearGradient id="bladeSteel" x1="100" y1="68" x2="105" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f7fafc"/>
+      <stop offset="45%" stop-color="#cfdce4"/>
+      <stop offset="82%" stop-color="#b4c5d0"/>
+      <stop offset="100%" stop-color="#eef4f8"/>
+    </linearGradient>
+    <linearGradient id="handleWhite" x1="215" y1="68" x2="215" y2="114" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#dde6ec"/>
+    </linearGradient>
+    <linearGradient id="coatR" x1="315" y1="88" x2="500" y2="235" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="55%" stop-color="#f1f6f9"/>
+      <stop offset="100%" stop-color="#dae4eb"/>
+    </linearGradient>
+    <linearGradient id="gloveR" x1="230" y1="54" x2="320" y2="146" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6ebae2"/>
+      <stop offset="52%" stop-color="#428fbc"/>
+      <stop offset="100%" stop-color="#2a698f"/>
+    </linearGradient>
+    <linearGradient id="gloveRFinger" x1="235" y1="66" x2="305" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#79c4ea"/>
+      <stop offset="55%" stop-color="#4897c4"/>
+      <stop offset="100%" stop-color="#2f7299"/>
+    </linearGradient>
+  </defs>
+
+  <g filter="url(#knifeShadow)">
+    <!-- Lâmina de aço inox de desossa -->
+    <path d="M18 96 C48 76 118 70 202 72 L206 102 C142 104 68 106 30 103 C22 102 15 99 18 96 Z"
+          fill="url(#bladeSteel)" stroke="#6c8290" stroke-width="1.8" stroke-linejoin="round"/>
+    <!-- Chanfro e brilho polido do fio -->
+    <path d="M28 99 C72 101 138 100 202 98" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+    <path d="M54 84 C98 78 148 76 196 77" stroke="#ffffff" stroke-opacity="0.65" stroke-width="1.6" stroke-linecap="round"/>
+
+    <!-- Protetor metálico (bolster) -->
+    <rect x="198" y="69" width="12" height="36" rx="4" fill="#d9e4ec" stroke="#788f9e" stroke-width="1.5"/>
+
+    <!-- Cabo ergonômico branco sanitário -->
+    <path d="M208 71 C234 68 272 70 306 76 C318 78 322 92 316 102 C308 110 256 108 208 104 Z"
+          fill="url(#handleWhite)" stroke="#8fa3b0" stroke-width="1.6" stroke-linejoin="round"/>
+
+    <!-- Antebraço direito com jaleco branco estendendo-se até fora da borda inferior direita -->
+    <path d="M312 76 C386 104 458 146 540 206 L505 274 C422 216 356 168 288 128 Z"
+          fill="url(#coatR)" stroke="#b3c3cf" stroke-width="2" stroke-linejoin="round"/>
+    <!-- Dobra sutil da manga -->
+    <path d="M342 108 C406 142 462 180 518 222" stroke="#c2d1db" stroke-width="2" stroke-linecap="round" opacity="0.72"/>
+    <path d="M322 126 C382 162 436 200 492 242" stroke="#c2d1db" stroke-width="1.5" stroke-linecap="round" opacity="0.5"/>
+
+    <!-- Punho elástico sanitário -->
+    <path d="M304 72 C314 70 322 73 326 80 L306 134 C298 138 290 136 282 128 L300 76 Z"
+          fill="#dfecf4" stroke="#9db5c6" stroke-width="1.6" stroke-linejoin="round"/>
+
+    <!-- Dorso da mão direita com luva nitrílica azul -->
+    <path d="M236 66 C262 56 296 62 310 80 C318 92 314 116 298 126 C278 136 248 130 232 114 C224 104 224 76 236 66 Z"
+          fill="url(#gloveR)" stroke="#235776" stroke-width="2" stroke-linejoin="round"/>
+
+    <!-- Dedos fechados envolvendo naturalmente o cabo -->
+    <path d="M234 76 C244 74 252 78 252 88 L250 112 C248 120 238 122 232 115 C228 108 228 84 234 76 Z"
+          fill="url(#gloveRFinger)" stroke="#235776" stroke-width="1.7"/>
+    <path d="M251 74 C261 72 269 76 269 86 L267 114 C265 122 255 124 249 117 C246 110 246 82 251 74 Z"
+          fill="url(#gloveRFinger)" stroke="#235776" stroke-width="1.7"/>
+    <path d="M268 74 C278 73 286 78 286 88 L284 114 C282 122 272 124 266 117 C263 110 263 82 268 74 Z"
+          fill="url(#gloveRFinger)" stroke="#235776" stroke-width="1.7"/>
+    <path d="M285 78 C294 78 301 84 300 94 L298 114 C296 121 287 122 282 116 C280 109 280 86 285 78 Z"
+          fill="url(#gloveRFinger)" stroke="#235776" stroke-width="1.7"/>
+
+    <!-- Polegar apoiado por cima do cabo/lâmina -->
+    <path d="M214 74 C224 60 246 56 264 62 C272 65 274 74 266 80 C252 86 230 85 216 80 C212 79 212 76 214 74 Z"
+          fill="#76c2e8" stroke="#235776" stroke-width="1.8" stroke-linejoin="round"/>
+    <path d="M226 69 C236 65 248 65 258 68" stroke="#ffffff" stroke-opacity="0.38" stroke-width="2" stroke-linecap="round"/>
+  </g>
+</svg>
